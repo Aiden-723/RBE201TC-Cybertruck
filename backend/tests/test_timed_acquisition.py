@@ -14,6 +14,8 @@ from unittest.mock import patch
 
 from acquisition import AcquisitionError, AcquisitionManager
 from experiment_log import COURSE_FIELDS, FIELDS, RunLog
+from route_progress import RouteProgress
+from station_calibration import template
 
 IDS = tuple(f'S{i:02}' for i in range(1, 35))
 
@@ -41,8 +43,13 @@ class TimedTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix='SOFTWARE_FIXTURE_TIMED_')
         self.addCleanup(self.directory.cleanup)
         self.feed = Feed()
+        root = Path(__file__).resolve().parents[2]
+        route = json.loads((root / 'deploy/imu_route.json').read_text())
+        progress = RouteProgress.load(root / 'frontend/route-layout.json', route['turns'],
+                                      final_sharp_right=route['final_sharp_right'])
+        self.layout = progress.calibration_layout()
         self.manager = AcquisitionManager(self.directory.name, self.forbidden_fetch,
-                                          read_marker_dht=self.feed.read, timed_station_ids=IDS, timeout=.4)
+                                          read_marker_dht=self.feed.read, timed_layout=self.layout, timeout=.4)
         self.addCleanup(self.manager.close)
 
     @staticmethod
@@ -87,10 +94,16 @@ class TimedTests(unittest.TestCase):
         return self.points()[-1]
 
     def formal(self):
+        identities = {'group_id': 'SOFTWARE_FIXTURE_GROUP', 'room_id': 'SOFTWARE_FIXTURE_ROOM',
+                      'calibration_id': 'SOFTWARE_FIXTURE_SURVEY'}
+        calibration = template(self.layout)
+        calibration.update(**identities, position_tolerance_m=.1, tolerance_basis='SOFTWARE_FIXTURE')
+        calibration['coordinate_system'].update(origin='O', x_axis='east', y_axis='north')
+        for i, p in enumerate(calibration['stations']):
+            p.update(x_m=i, y_m=i / 10, sensor_height_m=.1, evidence_ref='survey:' + p['id'])
+        calibration['stations'].reverse()
         return {'action': 'start_run', 'trigger': 'timed', 'purpose': 'room_moving',
-                'group_id': 'SOFTWARE_FIXTURE_GROUP', 'room_id': 'SOFTWARE_FIXTURE_ROOM',
-                'stations': [{'station_id': sid, 'x_m': i, 'y_m': i / 10, 'height_m': .1}
-                             for i, sid in reversed(list(enumerate(IDS)))]}
+                **identities, 'calibration': calibration}
 
     def test_default_start_creates_bench_run_without_manual_task_and_every_start_is_new(self):
         state = self.manager.snapshot()
@@ -167,15 +180,41 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(row['StationID'], 'S07'); self.assertEqual(row['X_m'], 6)
         self.assertEqual(row['Y_m'], .6); self.assertEqual(row['GroupID'], 'SOFTWARE_FIXTURE_GROUP')
         self.assertEqual(report['points'][0]['station_id'], 'S07')
+        manifest = json.loads(self.manager.export(prepared, 'manifest')[1])
+        self.assertEqual(manifest['RunID'], row['RunID'])
+        calibration = manifest['metadata']['calibration']
+        expected = self.formal()['calibration']
+        expected['stations'].reverse()
+        self.assertEqual(calibration, expected)
+        self.assertEqual(row['Notes'], calibration['stations'][6]['evidence_ref'])
+        reopened = AcquisitionManager(self.directory.name, self.forbidden_fetch)
+        self.addCleanup(reopened.close)
+        self.assertEqual(json.loads(reopened.export(prepared, 'manifest')[1]), manifest)
 
-    def test_formal_rejects_partial_extra_duplicate_unmeasured_and_marker_when_timed_enabled(self):
+    def test_formal_rejects_wrong_calibration_before_creating_or_reserving_a_run(self):
+        for key in ('group_id', 'room_id', 'calibration_id'):
+            payload = self.formal()
+            payload[key] += '_OTHER'
+            with self.subTest(key=key), self.assertRaisesRegex(AcquisitionError, 'identity_mismatch'):
+                self.manager.command(payload)
+        for mutate in (lambda d: d.update(layout_id='OTHER'), lambda d: d['stations'].pop(),
+                       lambda d: d['stations'][0].update(id='S99'), lambda d: d['stations'][0].update(id='S01'),
+                       lambda d: d['stations'][0].update(scheduled_offset_s=1),
+                       lambda d: d['stations'][0].update(x_m=None)):
+            payload = self.formal()
+            mutate(payload['calibration'])
+            with self.assertRaisesRegex(AcquisitionError, 'invalid_timed_calibration'):
+                self.manager.command(payload)
+        for extra in ({}, {'stations': []}, {'calibration': self.formal()['calibration'], 'stations': []}):
+            payload = self.formal()
+            del payload['calibration']
+            with self.assertRaisesRegex(AcquisitionError, 'timed_calibration_required'):
+                self.manager.command({**payload, **extra})
+        self.assertEqual(self.manager.snapshot()['runs'], [])
+        self.assertFalse(self.manager.snapshot()['timed_preparing'])
+
+    def test_formal_rejects_marker_and_stationary_when_timed_selected(self):
         payload = self.formal()
-        broken = copy.deepcopy(payload); broken['stations'].pop()
-        with self.assertRaisesRegex(AcquisitionError, 'must_match_route'): self.manager.command(broken)
-        broken = copy.deepcopy(payload); broken['stations'][0]['station_id'] = 'S99'
-        with self.assertRaisesRegex(AcquisitionError, 'must_match_route'): self.manager.command(broken)
-        broken = copy.deepcopy(payload); broken['stations'][0]['x_m'] = None
-        with self.assertRaises(ValueError): self.manager.command(broken)
         broken = copy.deepcopy(payload); broken['trigger'] = 'marker'
         with self.assertRaisesRegex(AcquisitionError, 'marker_capture_unavailable'): self.manager.command(broken)
         broken = copy.deepcopy(payload); broken['purpose'] = 'room_stationary'
@@ -359,9 +398,19 @@ class TimedTests(unittest.TestCase):
         self.assertIn('SOFTWARE_FIXTURE_DISK_FAILURE', report['error'])
         self.assertEqual(self.feed.reads, before)
 
+    def test_id_only_recorder_still_accepts_bench_but_cannot_bind_a_formal_survey(self):
+        manager = AcquisitionManager(self.directory.name, self.forbidden_fetch, read_marker_dht=self.feed.read,
+                                     timed_station_ids=IDS)
+        self.addCleanup(manager.close)
+        with self.assertRaisesRegex(AcquisitionError, 'layout_unavailable'):
+            manager.command(self.formal())
+        manager.command({'action':'start_run', 'trigger':'timed', 'purpose':'bench_diagnostic'})
+        self.wait(lambda: manager.snapshot()['timed_prepared_run_id'] is not None)
+        self.assertEqual(manager.snapshot()['selected_run']['purpose'], 'bench_diagnostic')
+
     def test_missing_reader_or_empty_configuration_disable_timed_without_changing_manual(self):
-        for kwargs in ({'timed_station_ids': IDS}, {'read_marker_dht': self.feed.read},
-                       {'timed_station_ids': IDS, 'read_marker_dht': self.feed.read, 'sensor_only': True}):
+        for kwargs in ({'timed_layout': self.layout}, {'read_marker_dht': self.feed.read},
+                       {'timed_layout': self.layout, 'read_marker_dht': self.feed.read, 'sensor_only': True}):
             manager = AcquisitionManager(self.directory.name, self.forbidden_fetch, **kwargs)
             self.addCleanup(manager.close)
             self.assertFalse(manager.snapshot()['timed_enabled'])

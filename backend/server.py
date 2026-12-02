@@ -457,8 +457,8 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
             server.acquisition = AcquisitionManager(acquisition_dir, observed_status,
                                                     sensor_only=server.motor is None,
                                                     read_marker_dht=read_marker_dht,
-                                                    timed_station_ids=(server.route_progress.station_ids
-                                                                       if server.route_progress else ()))
+                                                    timed_layout=(server.route_progress.calibration_layout()
+                                                                  if server.route_progress else None))
         except Exception:
             server.server_close()
             raise

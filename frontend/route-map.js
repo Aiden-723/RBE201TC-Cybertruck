@@ -22,8 +22,19 @@ function timedRouteMeasurements(layout,progress){
 function timedPointText(point){
   if(!point)return '点击测点查看本次结果 · 位置按时间估计，非实测米坐标';
   const status={success:'有效',timeout:'超时',pending:'等待新结果',cancelled:'已取消',sensor_failure:'传感器失败',request_failure:'请求失败'};
+  const sampled=typeof point.sampled_at==='string'&&Number.isFinite(Date.parse(point.sampled_at))
+    ? ' · 采样时间 '+point.sampled_at : '';
   return point.station_id+' · '+(point.valid?point.temperature_c.toFixed(1)+' °C / '+point.humidity_pct.toFixed(1)+' %RH':(status[point.status]||'无有效读数')+' · — °C / — %RH')+
-    (Number.isFinite(point.offset_s)?' · 计划 '+point.offset_s+' 秒':'')+' · 位置按时间估计';
+    (Number.isFinite(point.offset_s)?' · 计划 '+point.offset_s+' 秒':'')+sampled+' · 位置按时间估计';
+}
+function timedRunText(layout,measurement,state){
+  if(!measurement)return '本次尚无已确认记录';
+  const planned=layout.stations.length;
+  const unrecorded=planned-measurement.recorded;
+  const freshness=state==='stale'||state==='unavailable'?' · 最后一次收到的记录':'';
+  return 'RunID '+(measurement.run_id||'未知')+' · 计划 '+planned+' · 已记录 '+measurement.recorded+
+    ' · 有效 '+measurement.successful+' · 未记录 '+unrecorded+
+    (measurement.recording?' · 记录中':'')+(measurement.error?' · 保存异常':'')+freshness;
 }
 function routeView(layout,progress,elapsed=0){
   const empty={state:'unavailable',label:'等待数据',leg:null,turn:null,station:null,detail:'草图参考 · 非米制地图 · 不代表车辆实时坐标'};
@@ -156,7 +167,7 @@ function mountRouteMap(){
       group.setAttribute('aria-label',description);group.querySelector('title').textContent=description;
     }
     if(currentLabel)currentLabel.textContent=view.station?'计划触发 '+view.station+'（时间估计）':'';
-    $('route-measurements').textContent=measurement?'本次 '+measurement.recorded+' / 34 · 有效 '+measurement.successful+(measurement.recording?' · 记录中':'')+(measurement.error?' · 保存异常':''):'本次尚无已确认记录';
+    $('route-measurements').textContent=timedRunText(layout,measurement,view.state);
     showPoint();
     $('route-status').textContent=view.label;
     $('route-empty').hidden=view.leg!==null||view.turn!==null;
@@ -171,5 +182,5 @@ function mountRouteMap(){
   window.addEventListener('pageshow',event=>{if(event.persisted)poller.setVisible(!document.hidden);});
   poller.visible=!document.hidden;poller.publish();void poller.refresh();
 }
-if(typeof module!=='undefined')module.exports={ROUTE_LAYOUT_ID,validateRouteLayout,routeView,RouteProgress,timedRouteMeasurements,timedPointText};
+if(typeof module!=='undefined')module.exports={ROUTE_LAYOUT_ID,validateRouteLayout,routeView,RouteProgress,timedRouteMeasurements,timedPointText,timedRunText};
 if(typeof document!=='undefined')mountRouteMap();

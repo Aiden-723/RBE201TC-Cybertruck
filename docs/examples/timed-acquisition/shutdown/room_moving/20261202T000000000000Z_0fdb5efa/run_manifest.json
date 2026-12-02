@@ -1,0 +1,356 @@
+{
+  "schema_version": "1.0",
+  "RunID": "20261202T000000000000Z_0fdb5efa",
+  "purpose": "room_moving",
+  "GroupID": "SOFTWARE_FIXTURE_GROUP",
+  "RoomID": "SOFTWARE_FIXTURE_ROOM",
+  "started_at": "2026-12-02T00:00:00.000+00:00",
+  "association_mode": "automatic_timed",
+  "acquisition": "scheduled route time; observe a distinct DHT publication after the planned instant",
+  "acquisition_transport": "in_process_snapshot",
+  "motion_policy": "timed_route",
+  "sampling_limitations": "Time-triggered points are not detected transverse markers or measured vehicle positions. Coordinates are team-supplied; the DHT publication occurs after the scheduled trigger while moving.",
+  "metadata": {
+    "source": "existing sampler snapshot; no extra hardware reader",
+    "notes": "SOFTWARE_FIXTURE; schematic coordinates and simulated DHT",
+    "stations": [
+      {
+        "station_id": "S01",
+        "x_m": 0.0,
+        "y_m": 2.27,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S02",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S03",
+        "x_m": 2.32,
+        "y_m": 0.45600000000000024,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S04",
+        "x_m": 2.32,
+        "y_m": 2.2220000000000004,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S05",
+        "x_m": 2.32,
+        "y_m": 3.988,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S06",
+        "x_m": 2.32,
+        "y_m": 5.754,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S07",
+        "x_m": 5.19,
+        "y_m": 5.754,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S08",
+        "x_m": 5.19,
+        "y_m": 3.988,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S09",
+        "x_m": 5.19,
+        "y_m": 2.2220000000000004,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S10",
+        "x_m": 5.19,
+        "y_m": 0.45600000000000024,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S11",
+        "x_m": 8.06,
+        "y_m": 0.44600000000000023,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S12",
+        "x_m": 8.06,
+        "y_m": 2.2020000000000004,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S13",
+        "x_m": 8.06,
+        "y_m": 3.958,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S14",
+        "x_m": 8.06,
+        "y_m": 5.7139999999999995,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S15",
+        "x_m": 10.34,
+        "y_m": 5.724,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S16",
+        "x_m": 10.34,
+        "y_m": 3.978,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S17",
+        "x_m": 10.34,
+        "y_m": 2.2320000000000007,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S18",
+        "x_m": 10.34,
+        "y_m": 0.4860000000000002,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S19",
+        "x_m": 12.68,
+        "y_m": 0.48,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S20",
+        "x_m": 12.68,
+        "y_m": 2.22,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S21",
+        "x_m": 12.68,
+        "y_m": 3.96,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S22",
+        "x_m": 12.68,
+        "y_m": 5.7,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S23",
+        "x_m": 15.3,
+        "y_m": 5.73,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S24",
+        "x_m": 15.3,
+        "y_m": 4.02,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S25",
+        "x_m": 15.3,
+        "y_m": 2.31,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S26",
+        "x_m": 15.3,
+        "y_m": 0.6,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S27",
+        "x_m": 17.96,
+        "y_m": 0.6139999999999998,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S28",
+        "x_m": 17.96,
+        "y_m": 2.3379999999999996,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S29",
+        "x_m": 17.96,
+        "y_m": 4.062,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S30",
+        "x_m": 17.96,
+        "y_m": 5.7860000000000005,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S31",
+        "x_m": 18.984303,
+        "y_m": 5.857657000000001,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S32",
+        "x_m": 20.008606,
+        "y_m": 4.205314,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S33",
+        "x_m": 20.7,
+        "y_m": 2.4581539999999995,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S34",
+        "x_m": 20.7,
+        "y_m": 0.5140769999999998,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      }
+    ]
+  },
+  "closed_at": "2026-12-02T00:00:02.010+00:00",
+  "timed_capture": {
+    "expected": 34,
+    "run_key": "663ae9b2edbc48e98dfff6ad37bf7782",
+    "recorded": 1,
+    "successful": 0,
+    "points": [
+      {
+        "station_id": "S01",
+        "status": "cancelled",
+        "temperature_c": null,
+        "humidity_pct": null,
+        "triggered_at": "2026-12-02T00:00:02.000+00:00",
+        "sampled_at": null,
+        "offset_s": 1,
+        "turn_index": 0
+      }
+    ],
+    "station_ids": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S07",
+      "S08",
+      "S09",
+      "S10",
+      "S11",
+      "S12",
+      "S13",
+      "S14",
+      "S15",
+      "S16",
+      "S17",
+      "S18",
+      "S19",
+      "S20",
+      "S21",
+      "S22",
+      "S23",
+      "S24",
+      "S25",
+      "S26",
+      "S27",
+      "S28",
+      "S29",
+      "S30",
+      "S31",
+      "S32",
+      "S33",
+      "S34"
+    ],
+    "sample_timeout_s": 3.0,
+    "stop_reason": "operator_closed",
+    "missed_station_ids": [
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S07",
+      "S08",
+      "S09",
+      "S10",
+      "S11",
+      "S12",
+      "S13",
+      "S14",
+      "S15",
+      "S16",
+      "S17",
+      "S18",
+      "S19",
+      "S20",
+      "S21",
+      "S22",
+      "S23",
+      "S24",
+      "S25",
+      "S26",
+      "S27",
+      "S28",
+      "S29",
+      "S30",
+      "S31",
+      "S32",
+      "S33",
+      "S34"
+    ],
+    "scheduler_missed_station_ids": [],
+    "station_count_matched": false
+  },
+  "row_count": 1,
+  "raw_csv_sha256": "14e1b9e83f91640be8c3032c26d7f0fcd5d9e9c58776efccaa1a6154d2862d76",
+  "status_counts": {
+    "cancelled": 1
+  }
+}

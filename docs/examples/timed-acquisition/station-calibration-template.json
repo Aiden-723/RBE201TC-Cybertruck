@@ -1,0 +1,356 @@
+{
+  "layout_id": "rbe201-sketch-20261202-v2",
+  "calibration_id": "",
+  "group_id": "",
+  "room_id": "",
+  "coordinate_system": {
+    "unit": "m",
+    "origin": "",
+    "x_axis": "",
+    "y_axis": ""
+  },
+  "position_tolerance_m": null,
+  "tolerance_basis": "",
+  "stations": [
+    {
+      "id": "S01",
+      "order": 1,
+      "expected_turn_index": 0,
+      "scheduled_offset_s": 1,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S02",
+      "order": 2,
+      "expected_turn_index": 0,
+      "scheduled_offset_s": 5,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S03",
+      "order": 3,
+      "expected_turn_index": 2,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S04",
+      "order": 4,
+      "expected_turn_index": 2,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S05",
+      "order": 5,
+      "expected_turn_index": 2,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S06",
+      "order": 6,
+      "expected_turn_index": 2,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S07",
+      "order": 7,
+      "expected_turn_index": 4,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S08",
+      "order": 8,
+      "expected_turn_index": 4,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S09",
+      "order": 9,
+      "expected_turn_index": 4,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S10",
+      "order": 10,
+      "expected_turn_index": 4,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S11",
+      "order": 11,
+      "expected_turn_index": 6,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S12",
+      "order": 12,
+      "expected_turn_index": 6,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S13",
+      "order": 13,
+      "expected_turn_index": 6,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S14",
+      "order": 14,
+      "expected_turn_index": 6,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S15",
+      "order": 15,
+      "expected_turn_index": 8,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S16",
+      "order": 16,
+      "expected_turn_index": 8,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S17",
+      "order": 17,
+      "expected_turn_index": 8,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S18",
+      "order": 18,
+      "expected_turn_index": 8,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S19",
+      "order": 19,
+      "expected_turn_index": 10,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S20",
+      "order": 20,
+      "expected_turn_index": 10,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S21",
+      "order": 21,
+      "expected_turn_index": 10,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S22",
+      "order": 22,
+      "expected_turn_index": 10,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S23",
+      "order": 23,
+      "expected_turn_index": 12,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S24",
+      "order": 24,
+      "expected_turn_index": 12,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S25",
+      "order": 25,
+      "expected_turn_index": 12,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S26",
+      "order": 26,
+      "expected_turn_index": 12,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S27",
+      "order": 27,
+      "expected_turn_index": 14,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S28",
+      "order": 28,
+      "expected_turn_index": 14,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S29",
+      "order": 29,
+      "expected_turn_index": 14,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S30",
+      "order": 30,
+      "expected_turn_index": 14,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S31",
+      "order": 31,
+      "expected_turn_index": 15,
+      "scheduled_offset_s": 4,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S32",
+      "order": 32,
+      "expected_turn_index": 15,
+      "scheduled_offset_s": 8,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S33",
+      "order": 33,
+      "expected_turn_index": 15,
+      "scheduled_offset_s": 12,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    },
+    {
+      "id": "S34",
+      "order": 34,
+      "expected_turn_index": 15,
+      "scheduled_offset_s": 16,
+      "x_m": null,
+      "y_m": null,
+      "sensor_height_m": null,
+      "evidence_ref": ""
+    }
+  ]
+}

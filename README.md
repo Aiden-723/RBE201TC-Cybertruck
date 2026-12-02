@@ -1,5 +1,9 @@
 # RBE201TC Cybertruck
 
+> **给组员：`fix/timed-acquisition-acceptance` 是测试分支，请勿部署到小车。** 它从 [PR #12](https://github.com/Aiden-723/RBE201TC-Cybertruck/pull/12) 的 `8a9cfcd` 分出，用来验证 34 点定时采集回放、房间校准绑定，以及 MATLAB R2026b Update 2 能否从回放记录生成温湿度图。这里用的是 `SOFTWARE_FIXTURE` 模拟数据，不是正式房间测量。
+>
+> 验收时请打开[这个分支的 Actions 记录](https://github.com/Aiden-723/RBE201TC-Cybertruck/actions?query=branch%3Afix%2Ftimed-acquisition-acceptance)，按同一个提交号查看 **MATLAB tests** 和 **Offline tests**。这两个检查只验证软件，不代表已经合并或通过实车验收。
+
 RDK X5 四轮差速小车项目：中文单页控制台、键盘遥控、相机预览、四路循线、DHT11温湿度、IMU相对转弯、数据记录与MATLAB地图分析。
 
 **当前版本使用 PWM 驱动，路线包括 15 个转弯。第 15 个尖角右转已纳入离线回归，现场循线效果以实车记录为准。**

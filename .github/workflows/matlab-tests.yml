@@ -1,0 +1,33 @@
+name: MATLAB tests
+on:
+  push:
+    paths:
+      - '.github/workflows/matlab-tests.yml'
+      - 'matlab/**'
+      - 'docs/examples/timed-acquisition/**'
+      - 'frontend/route-layout.json'
+  pull_request:
+    paths:
+      - '.github/workflows/matlab-tests.yml'
+      - 'matlab/**'
+      - 'docs/examples/timed-acquisition/**'
+      - 'frontend/route-layout.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matlab-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up MATLAB R2026b Update 2
+        uses: matlab-actions/setup-matlab@561cd5a9cb2e0fad85552fa38f63101ac36c8e17 # v3
+        with:
+          release: R2026bU2
+      - name: Run offline tests including timed acquisition map exports
+        uses: matlab-actions/run-command@3a38b0a384acc7d5809d8ba153596caa17e91ae8 # v3
+        with:
+          command: addpath('matlab'); run_offline_tests();

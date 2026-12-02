@@ -1,0 +1,652 @@
+{
+  "schema_version": "1.0",
+  "RunID": "20261202T000000000000Z_3006529f",
+  "purpose": "room_moving",
+  "GroupID": "SOFTWARE_FIXTURE_GROUP",
+  "RoomID": "SOFTWARE_FIXTURE_ROOM",
+  "started_at": "2026-12-02T00:00:00.000+00:00",
+  "association_mode": "automatic_timed",
+  "acquisition": "scheduled route time; observe a distinct DHT publication after the planned instant",
+  "acquisition_transport": "in_process_snapshot",
+  "motion_policy": "timed_route",
+  "sampling_limitations": "Time-triggered points are not detected transverse markers or measured vehicle positions. Coordinates are team-supplied; the DHT publication occurs after the scheduled trigger while moving.",
+  "metadata": {
+    "source": "existing sampler snapshot; no extra hardware reader",
+    "notes": "SOFTWARE_FIXTURE; schematic coordinates and simulated DHT",
+    "stations": [
+      {
+        "station_id": "S01",
+        "x_m": 0.0,
+        "y_m": 2.27,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S02",
+        "x_m": 0.0,
+        "y_m": 0.0,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S03",
+        "x_m": 2.32,
+        "y_m": 0.45600000000000024,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S04",
+        "x_m": 2.32,
+        "y_m": 2.2220000000000004,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S05",
+        "x_m": 2.32,
+        "y_m": 3.988,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S06",
+        "x_m": 2.32,
+        "y_m": 5.754,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S07",
+        "x_m": 5.19,
+        "y_m": 5.754,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S08",
+        "x_m": 5.19,
+        "y_m": 3.988,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S09",
+        "x_m": 5.19,
+        "y_m": 2.2220000000000004,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S10",
+        "x_m": 5.19,
+        "y_m": 0.45600000000000024,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S11",
+        "x_m": 8.06,
+        "y_m": 0.44600000000000023,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S12",
+        "x_m": 8.06,
+        "y_m": 2.2020000000000004,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S13",
+        "x_m": 8.06,
+        "y_m": 3.958,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S14",
+        "x_m": 8.06,
+        "y_m": 5.7139999999999995,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S15",
+        "x_m": 10.34,
+        "y_m": 5.724,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S16",
+        "x_m": 10.34,
+        "y_m": 3.978,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S17",
+        "x_m": 10.34,
+        "y_m": 2.2320000000000007,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S18",
+        "x_m": 10.34,
+        "y_m": 0.4860000000000002,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S19",
+        "x_m": 12.68,
+        "y_m": 0.48,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S20",
+        "x_m": 12.68,
+        "y_m": 2.22,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S21",
+        "x_m": 12.68,
+        "y_m": 3.96,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S22",
+        "x_m": 12.68,
+        "y_m": 5.7,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S23",
+        "x_m": 15.3,
+        "y_m": 5.73,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S24",
+        "x_m": 15.3,
+        "y_m": 4.02,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S25",
+        "x_m": 15.3,
+        "y_m": 2.31,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S26",
+        "x_m": 15.3,
+        "y_m": 0.6,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S27",
+        "x_m": 17.96,
+        "y_m": 0.6139999999999998,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S28",
+        "x_m": 17.96,
+        "y_m": 2.3379999999999996,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S29",
+        "x_m": 17.96,
+        "y_m": 4.062,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S30",
+        "x_m": 17.96,
+        "y_m": 5.7860000000000005,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S31",
+        "x_m": 18.984303,
+        "y_m": 5.857657000000001,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S32",
+        "x_m": 20.008606,
+        "y_m": 4.205314,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S33",
+        "x_m": 20.7,
+        "y_m": 2.4581539999999995,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      },
+      {
+        "station_id": "S34",
+        "x_m": 20.7,
+        "y_m": 0.5140769999999998,
+        "height_m": 0.1,
+        "notes": "SOFTWARE_FIXTURE"
+      }
+    ]
+  },
+  "closed_at": "2026-12-02T00:02:18.440+00:00",
+  "timed_capture": {
+    "expected": 34,
+    "run_key": "7706381ea967475c854a2912e44ea2c2",
+    "recorded": 34,
+    "successful": 34,
+    "points": [
+      {
+        "station_id": "S01",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:01.100+00:00",
+        "sampled_at": "2026-12-02T00:00:01.360000+00:00",
+        "offset_s": 1,
+        "turn_index": 0
+      },
+      {
+        "station_id": "S02",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:05.100+00:00",
+        "sampled_at": "2026-12-02T00:00:05.360000+00:00",
+        "offset_s": 5,
+        "turn_index": 0
+      },
+      {
+        "station_id": "S03",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:09.760+00:00",
+        "sampled_at": "2026-12-02T00:00:10.020000+00:00",
+        "offset_s": 4,
+        "turn_index": 2
+      },
+      {
+        "station_id": "S04",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:13.760+00:00",
+        "sampled_at": "2026-12-02T00:00:14.020000+00:00",
+        "offset_s": 8,
+        "turn_index": 2
+      },
+      {
+        "station_id": "S05",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:17.760+00:00",
+        "sampled_at": "2026-12-02T00:00:18.020000+00:00",
+        "offset_s": 12,
+        "turn_index": 2
+      },
+      {
+        "station_id": "S06",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:21.760+00:00",
+        "sampled_at": "2026-12-02T00:00:22.020000+00:00",
+        "offset_s": 16,
+        "turn_index": 2
+      },
+      {
+        "station_id": "S07",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:26.420+00:00",
+        "sampled_at": "2026-12-02T00:00:26.680000+00:00",
+        "offset_s": 4,
+        "turn_index": 4
+      },
+      {
+        "station_id": "S08",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:30.420+00:00",
+        "sampled_at": "2026-12-02T00:00:30.680000+00:00",
+        "offset_s": 8,
+        "turn_index": 4
+      },
+      {
+        "station_id": "S09",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:34.420+00:00",
+        "sampled_at": "2026-12-02T00:00:34.680000+00:00",
+        "offset_s": 12,
+        "turn_index": 4
+      },
+      {
+        "station_id": "S10",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:38.420+00:00",
+        "sampled_at": "2026-12-02T00:00:38.680000+00:00",
+        "offset_s": 16,
+        "turn_index": 4
+      },
+      {
+        "station_id": "S11",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:43.080+00:00",
+        "sampled_at": "2026-12-02T00:00:43.340000+00:00",
+        "offset_s": 4,
+        "turn_index": 6
+      },
+      {
+        "station_id": "S12",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:47.080+00:00",
+        "sampled_at": "2026-12-02T00:00:47.340000+00:00",
+        "offset_s": 8,
+        "turn_index": 6
+      },
+      {
+        "station_id": "S13",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:51.080+00:00",
+        "sampled_at": "2026-12-02T00:00:51.340000+00:00",
+        "offset_s": 12,
+        "turn_index": 6
+      },
+      {
+        "station_id": "S14",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:55.080+00:00",
+        "sampled_at": "2026-12-02T00:00:55.340000+00:00",
+        "offset_s": 16,
+        "turn_index": 6
+      },
+      {
+        "station_id": "S15",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:00:59.740+00:00",
+        "sampled_at": "2026-12-02T00:01:00+00:00",
+        "offset_s": 4,
+        "turn_index": 8
+      },
+      {
+        "station_id": "S16",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:03.740+00:00",
+        "sampled_at": "2026-12-02T00:01:04+00:00",
+        "offset_s": 8,
+        "turn_index": 8
+      },
+      {
+        "station_id": "S17",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:07.740+00:00",
+        "sampled_at": "2026-12-02T00:01:08+00:00",
+        "offset_s": 12,
+        "turn_index": 8
+      },
+      {
+        "station_id": "S18",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:11.740+00:00",
+        "sampled_at": "2026-12-02T00:01:12+00:00",
+        "offset_s": 16,
+        "turn_index": 8
+      },
+      {
+        "station_id": "S19",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:16.400+00:00",
+        "sampled_at": "2026-12-02T00:01:16.660000+00:00",
+        "offset_s": 4,
+        "turn_index": 10
+      },
+      {
+        "station_id": "S20",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:20.400+00:00",
+        "sampled_at": "2026-12-02T00:01:20.660000+00:00",
+        "offset_s": 8,
+        "turn_index": 10
+      },
+      {
+        "station_id": "S21",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:24.400+00:00",
+        "sampled_at": "2026-12-02T00:01:24.660000+00:00",
+        "offset_s": 12,
+        "turn_index": 10
+      },
+      {
+        "station_id": "S22",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:28.400+00:00",
+        "sampled_at": "2026-12-02T00:01:28.660000+00:00",
+        "offset_s": 16,
+        "turn_index": 10
+      },
+      {
+        "station_id": "S23",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:33.060+00:00",
+        "sampled_at": "2026-12-02T00:01:33.320000+00:00",
+        "offset_s": 4,
+        "turn_index": 12
+      },
+      {
+        "station_id": "S24",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:37.060+00:00",
+        "sampled_at": "2026-12-02T00:01:37.320000+00:00",
+        "offset_s": 8,
+        "turn_index": 12
+      },
+      {
+        "station_id": "S25",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:41.060+00:00",
+        "sampled_at": "2026-12-02T00:01:41.320000+00:00",
+        "offset_s": 12,
+        "turn_index": 12
+      },
+      {
+        "station_id": "S26",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:45.060+00:00",
+        "sampled_at": "2026-12-02T00:01:45.320000+00:00",
+        "offset_s": 16,
+        "turn_index": 12
+      },
+      {
+        "station_id": "S27",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:49.720+00:00",
+        "sampled_at": "2026-12-02T00:01:49.980000+00:00",
+        "offset_s": 4,
+        "turn_index": 14
+      },
+      {
+        "station_id": "S28",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:53.720+00:00",
+        "sampled_at": "2026-12-02T00:01:53.980000+00:00",
+        "offset_s": 8,
+        "turn_index": 14
+      },
+      {
+        "station_id": "S29",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:01:57.720+00:00",
+        "sampled_at": "2026-12-02T00:01:57.980000+00:00",
+        "offset_s": 12,
+        "turn_index": 14
+      },
+      {
+        "station_id": "S30",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:02:01.720+00:00",
+        "sampled_at": "2026-12-02T00:02:01.980000+00:00",
+        "offset_s": 16,
+        "turn_index": 14
+      },
+      {
+        "station_id": "S31",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:02:06.180+00:00",
+        "sampled_at": "2026-12-02T00:02:06.440000+00:00",
+        "offset_s": 4,
+        "turn_index": 15
+      },
+      {
+        "station_id": "S32",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:02:10.180+00:00",
+        "sampled_at": "2026-12-02T00:02:10.440000+00:00",
+        "offset_s": 8,
+        "turn_index": 15
+      },
+      {
+        "station_id": "S33",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:02:14.180+00:00",
+        "sampled_at": "2026-12-02T00:02:14.440000+00:00",
+        "offset_s": 12,
+        "turn_index": 15
+      },
+      {
+        "station_id": "S34",
+        "status": "success",
+        "temperature_c": 23,
+        "humidity_pct": 51,
+        "triggered_at": "2026-12-02T00:02:18.180+00:00",
+        "sampled_at": "2026-12-02T00:02:18.440000+00:00",
+        "offset_s": 16,
+        "turn_index": 15
+      }
+    ],
+    "station_ids": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06",
+      "S07",
+      "S08",
+      "S09",
+      "S10",
+      "S11",
+      "S12",
+      "S13",
+      "S14",
+      "S15",
+      "S16",
+      "S17",
+      "S18",
+      "S19",
+      "S20",
+      "S21",
+      "S22",
+      "S23",
+      "S24",
+      "S25",
+      "S26",
+      "S27",
+      "S28",
+      "S29",
+      "S30",
+      "S31",
+      "S32",
+      "S33",
+      "S34"
+    ],
+    "sample_timeout_s": 3.0,
+    "stop_reason": "route_complete",
+    "missed_station_ids": [],
+    "scheduler_missed_station_ids": [],
+    "station_count_matched": true
+  },
+  "row_count": 34,
+  "raw_csv_sha256": "8b28268c4662375ef8c497a0e31108b68b3c4474c5e57f0a4dcf58e700a3868c",
+  "status_counts": {
+    "success": 34
+  }
+}

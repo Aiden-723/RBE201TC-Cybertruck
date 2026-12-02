@@ -132,6 +132,9 @@ function mountAcquisition(){
   const purpose=()=>{
     const {automatic,formal}=selection();
     $('acq-formal').hidden=!formal;
+    const calibrated=automatic&&formal&&client.state.timed_enabled===true;
+    $('acq-timed-calibration').hidden=!calibrated;
+    $('acq-station-table').hidden=calibrated;
     $('acq-start').textContent=automatic?'新建自动采集':formal?'新建正式站点运行':'新建联调运行';
   };
   function options(element,items,selected){
@@ -152,12 +155,12 @@ function mountAcquisition(){
     }
     if($('acq-purpose-marker-test'))$('acq-purpose-marker-test').textContent=timed?'自动定时联调':'自动横线联调';
     if($('acq-purpose-marker-room'))$('acq-purpose-marker-room').textContent=timed?'自动房间定时采集':'自动房间采集';
-    $('acq-mode').textContent=sensorOnly?'桌面传感器测试 · 电机接口未开启；仅保存联调数据，不用于房间地图。':timed?'从起点自动驾驶即保存定时联调；正式采集请先导入 S01–S34 的实测站点表。位置按时间估计。':'站点记录 · 需保持实物停稳；正式数据必须关联实测坐标。';
+    $('acq-mode').textContent=sensorOnly?'桌面传感器测试 · 电机接口未开启；仅保存联调数据，不用于房间地图。':timed?'从起点自动驾驶即保存定时联调；正式采集请先导入与本趟组号、房间和编号一致的实测校准 JSON。位置按时间估计。':'站点记录 · 需保持实物停稳；正式数据必须关联实测坐标。';
     $('acq-purpose-formal').disabled=sensorOnly;
     if((sensorOnly&&selection().formal)||(!hasAutomatic&&selection().automatic)){
       $('acq-purpose').value='bench_diagnostic';
-      purpose();
     }
+    purpose();
     $('acq-start').disabled=!available||!!active||state.busy||client.commanding;
     options($('acq-run'),state.runs?.map(r=>[r.run_id,(r.purpose==='bench_diagnostic'?'联调 · ':'正式 · ')+r.run_id])||[],client.selectionPending?client.viewRun:run?.run_id);
     $('acq-run').disabled=!state.connected||!state.enabled||!state.runs?.length||client.commanding;
@@ -200,12 +203,21 @@ function mountAcquisition(){
       const data={action:'start_run',purpose:value,notes:$('acq-notes').value};
       if(automatic)data.trigger=client.state.timed_enabled?'timed':'marker';
       if(formal){
-        data.group_id=$('acq-group').value.trim();data.room_id=$('acq-room').value.trim();data.stations=parseStationCSV($('acq-stations').value);
+        data.group_id=$('acq-group').value.trim();data.room_id=$('acq-room').value.trim();
         if(!data.group_id||!data.room_id)throw Error('实际组号和唯一房间标识尚未填写。');
         if(data.trigger==='timed'){
-          const ids=new Set(data.stations.map(s=>s.station_id));
-          if(ids.size!==34||!Array.from({length:34},(_,i)=>'S'+String(i+1).padStart(2,'0')).every(id=>ids.has(id)))throw Error('定时正式采集须填写 S01–S34 的全部实测站点；按 ID 对应，不按 CSV 行序。');
-        }
+          data.calibration_id=$('acq-calibration-id').value.trim();
+          const file=$('acq-calibration-file').files?.[0];
+          if(!data.calibration_id||!file)throw Error('请填写本趟预期校准编号并选择实测校准 JSON。');
+          if(file.size>128*1024)throw Error('校准文件过大；请使用简短的现场证据编号。');
+          const epoch=client.epoch;
+          try{data.calibration=JSON.parse((await file.text()).trim());}
+          catch{throw Error('校准文件不是有效 JSON。');}
+          if(epoch!==client.epoch||!client.state.timed_enabled||selection().value!==value||
+             file!==$('acq-calibration-file').files?.[0]||data.group_id!==$('acq-group').value.trim()||
+             data.room_id!==$('acq-room').value.trim()||data.calibration_id!==$('acq-calibration-id').value.trim())throw Error('读取期间配置已变化，请重新提交。');
+          if(data.calibration?.group_id!==data.group_id||data.calibration?.room_id!==data.room_id||data.calibration?.calibration_id!==data.calibration_id)throw Error('校准文件与本趟组号、房间或预期编号不一致。');
+        }else data.stations=parseStationCSV($('acq-stations').value);
       }
       await client.command(data);
     }catch(error){showError(error);}
