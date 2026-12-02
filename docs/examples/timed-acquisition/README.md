@@ -40,6 +40,12 @@ python tools/replay_timed_acquisition.py --output software-fixture
 python tools/timed_station_calibration.py --template timed-calibration.json
 ```
 
+To regenerate just the two documentation PNGs from the committed examples, run
+`python tools/render_timed_previews.py --browser "/path/to/chrome"` from the
+repository root. This uses a local Chrome/Chromium installation; the shared
+frame fits both the entire dotted route and all planned stations at equal X/Y
+scale. These previews are separate from the MATLAB map exports.
+
 To run the MATLAB checks against the committed examples, start MATLAB in
 the repository root and run:
 
