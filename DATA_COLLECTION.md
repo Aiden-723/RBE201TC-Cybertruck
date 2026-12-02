@@ -4,9 +4,13 @@
 
 ## 自动定时采集（当前路线）
 
+以下校准 JSON 流程适用于包含此改动的控制台；已部署的旧版不会自动获得这项检查。
+
 从地图起点启动自动驾驶，真正接线并发出前进后，首段第 **1、5 秒**为 S01、S02。转完弯接上长段后第 **4、8、12、16 秒**各触发一点（末段也一样）；七条短横向连接不采样。全部长段四个点沿描图线路五等分，末段按斜段和直段累计长度，均不是米制实测。四路全黑不参与这个路线的采集触发；原传感器、转弯、车速、急停均不变。
 
-每次成功起步自动建一份联调采集，不用预先新建；如需绑定组号、房间和 [实测站点表](config/stations.csv)，先准备「自动房间定时采集」，必须包含 S01–S34，按 ID 关联，不按 CSV 行序。台架或非正式联调不补 X/Y。记录保留计划时间、实际 DHT11 发布时间、等待时间、状态和定时估计来源。等待期间不阻塞驾驶，3 秒内没有独立新读数就记超时；提前进弯、停车或时序缺失不补采，不移动后续点的 ID。
+每次成功起步默认新建一趟**无坐标的联调采集**。正式定时采集请先在「自动房间定时采集」填写本趟的组号、房间和预期校准编号，选择已填写的**实测校准 JSON**。后台核对这三个标识，并按当前运行路线校验布局版本、S01–S34、各站所属弯数和触发时刻。组号、房间或版本不匹配会拒绝建趟；不接受用普通站点 CSV 代替。站点按 ID 关联而非文件行序。停稳采集和旧横线模式仍使用站点 CSV。
+
+每趟 `run_manifest.json` 的 `RunID` 对应同一份原始 CSV；正式定时运行在 `metadata.calibration` 保留所用校准编号、房间、布局版本、坐标原点与方向、误差容限及依据、实测站点和现场证据引用。该绑定证明用的是哪份测绘表，不证明车触发时恰在该坐标：仍须用现场标记或视频核验位置与读数延迟。等待 DHT11 不阻塞驾驶，3 秒内没有独立新读数就记超时；提前进弯、停车或时序缺失不补采，不移动后续点的 ID。
 
 地图可点开本次各点看读数。停车后该记录自动封存，可在「数据采集」选择运行导出 CSV 与清单；以前的横线历史保留。现有 MATLAB `room_moving` 正式筛选针对旧横线证据，不自动把定时估计认成真实经过测点。
 
@@ -19,12 +23,15 @@ python tools/replay_timed_acquisition.py --output software-fixture
 python tools/timed_station_calibration.py --template timed-calibration.json
 ```
 
-回放使用仓库路线布局、调度器和定时写入器。`normal` 和 `interrupted` 各有一个已封存的 CSV 和 `run_manifest.json`。摘要 `replay-report.json` 记录各自的 RunID、成功数、漏点和 SHA-256。正常用例预期 34 次成功。中断用例保留 S02 超时、S03 和 S07 成功、S08 取消。校准模板保留计划点、路段和时间，但实测字段留空。填写实测值与证据后，可运行 `python tools/timed_station_calibration.py --validate timed-calibration.json --stations-csv measured-stations.csv` 检查并导出站点表。
+回放使用仓库路线布局、调度器和定时写入器。`replay-report.json` 给出相对该文件的 CSV/清单路径、RunID 和 CSV 的 SHA-256。`normal` 预期 34 次成功；`interrupted` 保留 S02 超时、S03 和 S07 成功、S08 人工停车取消；`shutdown` 验证在 S01 等待读数时直接关闭记录器也会封存取消状态。成功样本应为模拟源发布的 23 °C / 51 %RH，不能跨站复用。
 
-软件回放明确标记为 `SOFTWARE_FIXTURE`。温湿度使用仓库测试的读数，坐标由 GitHub 示意图换算为夹具坐标。用 MATLAB 打开仓库根目录并执行以下命令。它校验两份原始记录，试绘温度和湿度、叠加示意路线，并在正式模式确认软件样例会被排除。夹具图的坐标单位和标题都标明其来源。
+校准模板的实测字段留空。请在现场填写组号、房间、每次测绘唯一的 `calibration_id`、米制坐标系、误差容限及依据、站点坐标/探头高度和证据编号。运行 `python tools/timed_station_calibration.py --validate timed-calibration.json` 后，在网页选择**这份 JSON**。可选 `--stations-csv measured-stations.csv` 仅生成供人核对的工作表，不能作为正式定时运行的校准输入。不要把回放坐标填作实测坐标。
+
+软件回放明确标记为 `SOFTWARE_FIXTURE`。温湿度使用软件测试读数，坐标是示意路线的缩放单位，不是房间米坐标。用 MATLAB 打开仓库根目录并执行以下命令。第一条测试入口包含定时回放回归；随后用刚生成的正常和中断记录试绘温湿度，并验证正式模式会排除模拟数据。夹具派生 CSV 自带 `EvidenceClass=SOFTWARE_FIXTURE` 和 `X_fixture_units` / `Y_fixture_units`；原始 CSV 保持不变。
 
 ```matlab
 addpath("matlab");
+run_offline_tests();
 run_timed_fixture_validation("software-fixture", "software-maps");
 ```
 

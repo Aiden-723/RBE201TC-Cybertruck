@@ -15,6 +15,7 @@ import threading
 
 from experiment_log import FIELDS, FORMAL_PURPOSES, PURPOSES, RunLog, Station, capture_station, LogPersistenceError
 from marker_capture import MarkerCapture
+from station_calibration import validate as validate_calibration
 from timed_acquisition import TimedAcquisition
 
 RUN_ID = re.compile(r'[A-Za-z0-9_-]{1,100}\Z')
@@ -50,7 +51,7 @@ def csv_bytes(records):
 
 class AcquisitionManager:
     def __init__(self, root, fetch_status, *, timeout=10, now=None, sensor_only=False, read_marker_dht=None,
-                 timed_station_ids=()):
+                 timed_station_ids=(), timed_layout=None):
         self.root = Path(root).expanduser().resolve()
         self.fetch_status, self.timeout, self.now = fetch_status, timeout, now
         self.sensor_only = sensor_only
@@ -64,6 +65,12 @@ class AcquisitionManager:
         self.last_error = None
         self.history = {}
         self._discover()  # Before HTTP starts; never repeated by a request.
+        self.timed_layout = timed_layout
+        if timed_layout is not None:
+            layout_ids = tuple(p['id'] for p in timed_layout['stations'])
+            if timed_station_ids and tuple(timed_station_ids) != layout_ids:
+                raise AcquisitionError('timed_station_ids_must_match_route')
+            timed_station_ids = layout_ids
         if (not isinstance(timed_station_ids, (tuple, list)) or len(timed_station_ids) > MAX_EVENTS or
                 any(not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', key)
                     for key in timed_station_ids) or len(set(timed_station_ids)) != len(timed_station_ids)):
@@ -300,13 +307,29 @@ class AcquisitionManager:
             self.busy, self.operation = False, None
             raise AcquisitionError('recorder_worker_unavailable')
 
+    def _bind_timed_calibration(self, data, group, room):
+        if self.timed_layout is None:
+            raise AcquisitionError('timed_calibration_layout_unavailable')
+        calibration = data.get('calibration')
+        if not isinstance(calibration, dict):
+            raise AcquisitionError('timed_calibration_required')
+        expected_id = text(data.get('calibration_id'), 'calibration_id', 80, required=True)
+        identity = (calibration.get('group_id'), calibration.get('room_id'), calibration.get('calibration_id'))
+        if identity != (group, room, expected_id):
+            raise AcquisitionError('timed_calibration_identity_mismatch')
+        try:
+            points = validate_calibration(calibration, self.timed_layout)
+        except ValueError as exc:
+            raise AcquisitionError('invalid_timed_calibration: ' + str(exc)) from exc
+        stations = {p['id']: Station(p['id'], p['x_m'], p['y_m'], p['sensor_height_m'], p['evidence_ref'])
+                    for p in points}
+        return copy.deepcopy({**calibration, 'stations': points}), stations
+
     def _start(self, data):
         if self.busy or self.closing:
             raise AcquisitionError('capture_in_progress')
         if self.log and not self.log.closed:
             raise AcquisitionError('run_already_open')
-        if set(data) - {'action', 'purpose', 'group_id', 'room_id', 'notes', 'stations', 'trigger'}:
-            raise AcquisitionError('unexpected_fields')
         purpose = data.get('purpose')
         if purpose not in PURPOSES:
             raise AcquisitionError('invalid_purpose')
@@ -322,16 +345,23 @@ class AcquisitionManager:
             raise AcquisitionError('timed_capture_unavailable')
         if (purpose == 'room_moving' and not (marker_run or timed_run)) or (purpose == 'room_stationary' and (marker_run or timed_run)):
             raise AcquisitionError('capture_trigger_purpose_mismatch')
+        formal_timed = timed_run and purpose == 'room_moving'
+        allowed = {'action', 'purpose', 'group_id', 'room_id', 'notes', 'trigger'}
+        if set(data) - (allowed | ({'calibration', 'calibration_id'} if formal_timed else {'stations'})):
+            raise AcquisitionError('timed_calibration_required' if formal_timed and 'stations' in data else 'unexpected_fields')
         group, room = text(data.get('group_id', ''), 'group_id', 80), text(data.get('room_id', ''), 'room_id', 80)
         notes, stations = text(data.get('notes', ''), 'notes', 2000), {}
+        calibration = None
         supplied = data.get('stations', [])
-        if purpose == 'bench_diagnostic':
+        if purpose in FORMAL_PURPOSES and (not group or not room):
+            raise AcquisitionError('formal_identifiers_required')
+        if formal_timed:
+            calibration, stations = self._bind_timed_calibration(data, group, room)
+        elif purpose == 'bench_diagnostic':
             if supplied or group or room:
                 raise AcquisitionError('bench_cannot_claim_room_coordinates')
             stations['BENCH_UNLOCATED'] = Station('BENCH_UNLOCATED', notes=notes)
         else:
-            if not group or not room:
-                raise AcquisitionError('formal_identifiers_required')
             if not isinstance(supplied, list) or not 1 <= len(supplied) <= 100:
                 raise AcquisitionError('measured_stations_required')
             for item in supplied:
@@ -348,11 +378,11 @@ class AcquisitionManager:
         if timed_run:
             if purpose == 'bench_diagnostic':
                 stations = {key: Station(key, notes=notes) for key in self.timed_station_ids}
-            elif set(stations) != set(self.timed_station_ids):
-                raise AcquisitionError('timed_station_ids_must_match_route')
+            config = {'purpose': purpose, 'group_id': group, 'room_id': room, 'notes': notes, 'stations': stations}
+            if calibration is not None:
+                config['calibration'] = calibration
             try:
-                self.timed_capture.prepare({'purpose': purpose, 'group_id': group, 'room_id': room,
-                                            'notes': notes, 'stations': stations})
+                self.timed_capture.prepare(config)
             except ValueError as exc:
                 raise AcquisitionError(str(exc)) from exc
             return

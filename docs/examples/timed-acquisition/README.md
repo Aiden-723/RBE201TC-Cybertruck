@@ -5,16 +5,27 @@ The examples use the route layout `rbe201-sketch-20261202-v2` from
 scheduler and timed recorder. All records are labeled `SOFTWARE_FIXTURE`.
 Coordinates come from the route sketch, scaled at 100 trace units per
 fixture unit. The test sensor publishes 23 °C and 51% relative humidity.
+The replay prepares `TimedAcquisition` directly to exercise the `room_moving`
+export format; it does not start a formal room run or supply a measured calibration.
 
-| Scenario | Recorded | Successful | Unrecorded |
-| --- | ---: | ---: | ---: |
-| Normal | 34 | 34 | 0 |
-| Interrupted | 4 | 2 | 30 |
+| Scenario | How it ends | Recorded | Successful | Unrecorded |
+| --- | --- | ---: | ---: | ---: |
+| `normal` | Route completes (`route_complete`) | 34 | 34 | 0 |
+| `interrupted` | Operator stops the route (`operator_stop`) | 4 | 2 | 30 |
+| `shutdown` | Recorder closes directly (`operator_closed`) | 1 | 0 | 33 |
 
-The interrupted run records a timeout at S02, successes at S03 and S07,
-and a cancellation at S08. The [replay report](replay-report.json) lists
-the paths, run IDs and SHA-256 digests. Each CSV and its manifest can be
-reopened through the acquisition history.
+The normal run records S01–S34 in order. The interrupted run records a timeout
+at S02, successes at S03 and S07, then a cancellation at S08. The shutdown run
+closes the recorder while S01 is pending: S01 is cancelled and S02–S34 are
+unrecorded. No route end event was sent, so `scheduler_missed_station_ids` is
+empty in that manifest; `missed_station_ids` lists the 33 unrecorded stations.
+
+The [replay report](replay-report.json) gives paths **relative to the directory
+containing the report**, run IDs, counts, omissions and SHA-256 digests of the
+raw CSV bytes. The replay compares the CSV and manifest point by point, checks
+that each success uses a distinct, fresh fixture publication and that cancelled
+or timed-out points have no reading or source. A fresh acquisition manager
+reopens the sealed CSV and manifest to check both exports byte for byte.
 
 - [Station calibration template](station-calibration-template.json), with
   surveyed coordinates and position evidence left blank.
@@ -37,5 +48,5 @@ addpath("matlab");
 run_timed_fixture_validation("docs/examples/timed-acquisition", "software-maps");
 ```
 
-The MATLAB source passed static checks. Runtime validation, surveyed room
-coordinates and hardware verification remain pending.
+Neither software replay nor the preview images verify surveyed room coordinates,
+vehicle position at publication, or physical sensor performance.

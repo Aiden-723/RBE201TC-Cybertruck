@@ -145,6 +145,41 @@ class ConsoleTimelineTests(unittest.TestCase):
         self.follower.heartbeat(self.owner,self.seq)
         return self.follower.tick()
 
+    def test_http_prepares_only_a_matching_room_survey_without_starting_the_motor(self):
+        survey = json.loads((PROJECT / 'docs/examples/timed-acquisition/station-calibration-template.json').read_bytes())
+        survey.update(group_id='SOFTWARE_FIXTURE', room_id='ROOM_A', calibration_id='TEST_SURVEY',
+                      position_tolerance_m=.1, tolerance_basis='SOFTWARE_FIXTURE')
+        survey['coordinate_system'].update(origin='O', x_axis='east', y_axis='north')
+        for i, point in enumerate(survey['stations']):
+            point.update(x_m=i, y_m=0, sensor_height_m=.1, evidence_ref='SOFTWARE_FIXTURE')
+        origin = f'http://127.0.0.1:{self.server.server_port}'
+        key = self.get('/api/v1/experiments')['data']['experiment_key']
+        headers = {'Authorization': 'Bearer fixture-only', 'Origin': origin,
+                   'X-Experiment-Key': key, 'Content-Type': 'application/json'}
+        def prepare(room):
+            payload = {'action':'start_run', 'purpose':'room_moving', 'trigger':'timed', 'room_id':room,
+                       'group_id':survey['group_id'], 'calibration_id':survey['calibration_id'], 'calibration':survey}
+            req = Request(origin + '/api/v1/experiments', json.dumps(payload).encode(), headers)
+            with self.http.open(req, timeout=2) as response:
+                return response.status
+        with self.assertRaises(HTTPError) as error:
+            prepare('ROOM_B')
+        with error.exception as response:
+            self.assertEqual(response.code, 409)
+            self.assertEqual(json.load(response)['error']['code'], 'timed_calibration_identity_mismatch')
+        self.assertEqual(self.get('/api/v1/experiments')['data']['runs'], [])
+        self.assertEqual(prepare('ROOM_A'), 200)
+        for _ in range(100):
+            run_id = self.get('/api/v1/experiments')['data']['timed_prepared_run_id']
+            if run_id:
+                break
+            time.sleep(.01)
+        self.assertTrue(run_id)
+        manifest = self.get('/api/v1/experiments/' + run_id + '/manifest')
+        self.assertEqual(manifest['RunID'], run_id)
+        self.assertEqual(manifest['metadata']['calibration'], survey)
+        self.assertEqual(self.motor.snapshot()['drive_commands_sent'], 0)
+
     def test_routes_only_authenticated_local_get_and_no_motor_snapshot(self):
         for kwargs,code in (({'token':False},401),({'host':'other.invalid:8765'},403),({'method':'POST'},405)):
             with self.assertRaises(HTTPError) as error:self.get(**kwargs)

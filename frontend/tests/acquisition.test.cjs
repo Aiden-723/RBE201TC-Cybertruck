@@ -439,6 +439,38 @@ function memoryPage({motorEnabled = false, acquisitionState = snapshot(null), ha
     close:() => {for (const listener of windowListeners.get('pagehide') || []) listener({}); intervalTasks.clear(); timeoutTasks.clear();}};
 }
 
+test('formal timed form sends the original calibration only for the intended room and survey', async t => {
+  const page = memoryPage({acquisitionState:snapshot(null,{timed_enabled:true})});
+  t.after(page.close); await turn();
+  page.element('acq-purpose').value = 'room_moving';
+  await page.client.refresh();
+  assert.equal(page.element('acq-timed-calibration').hidden,false);
+  assert.equal(page.element('acq-station-table').hidden,true);
+  const calibration = JSON.parse(fs.readFileSync(path.join(__dirname,
+    '../../docs/examples/timed-acquisition/station-calibration-template.json'),'utf8'));
+  Object.assign(calibration,{room_id:FIXTURE+'_A',group_id:FIXTURE,calibration_id:FIXTURE+'_SURVEY',
+    position_tolerance_m:.1,tolerance_basis:FIXTURE});
+  Object.assign(calibration.coordinate_system,{origin:FIXTURE,x_axis:'east',y_axis:'north'});
+  calibration.stations.forEach((point,i)=>Object.assign(point,{x_m:i,y_m:0,sensor_height_m:.1,evidence_ref:FIXTURE}));
+  const file = new Blob([JSON.stringify(calibration)]);
+  page.element('acq-calibration-file').files=[file];
+  page.element('acq-calibration-id').value=calibration.calibration_id;
+  page.element('acq-group').value=calibration.group_id;
+  const submit=()=>page.element('acq-start-form').listeners.get('submit')[0]({preventDefault(){}});
+  page.element('acq-room').value=FIXTURE+'_B';
+  await submit();
+  assert.match(page.element('acq-message').textContent,/不一致/);
+  assert.equal(page.calls.filter(c=>c.method==='POST').length,0);
+  page.element('acq-room').value=calibration.room_id;
+  await submit();
+  const requests=page.calls.filter(c=>c.method==='POST');
+  assert.equal(requests.length,1);
+  assert.deepEqual(requests[0].data.calibration,calibration);
+  assert.equal(requests[0].data.calibration_id,calibration.calibration_id);
+  assert.equal(requests[0].data.trigger,'timed');
+  assert.ok(!('stations' in requests[0].data));
+});
+
 test('acquisition page initialization and benign polling never write or start motors', async t => {
   const page = memoryPage(); t.after(page.close); await turn();
   assert.ok(page.calls.some(call => call.url === '/api/v1/experiments'));

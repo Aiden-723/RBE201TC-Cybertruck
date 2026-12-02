@@ -1,11 +1,13 @@
 """Replay the checked-in route without a robot and verify the exported runs."""
 
 import argparse
+from collections import Counter
 import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import sys
 import time
@@ -21,6 +23,7 @@ from timed_acquisition import TimedAcquisition
 LAYOUT_PATH = ROOT / 'frontend' / 'route-layout.json'
 ROUTE_PATH = ROOT / 'deploy' / 'imu_route.json'
 FIXTURE = 'SOFTWARE_FIXTURE'
+PLAN = tuple(f'S{i:02}' for i in range(1, 35))
 ORIGIN = datetime(2026, 12, 2, tzinfo=timezone.utc)
 
 
@@ -168,7 +171,68 @@ def replay_interrupted(replay):
     return replay.stop('operator_stop')
 
 
-def verify_export(root, run_id, expected, plan, layout_id, stop_reason):
+def replay_shutdown(replay):
+    replay.tick(0, 1.)
+    require(replay.tick(0, 2.01) == ['S01'], 'S01 was not pending at shutdown')
+    # No route end event: generate() calls TimedAcquisition.close() with S01 still pending.
+    return replay.capture.measurements(replay.run_key)['run_id']
+
+
+SCENARIOS = {
+    'normal': (replay_normal, 'route_complete', dict.fromkeys(PLAN, 'success')),
+    'interrupted': (replay_interrupted, 'operator_stop',
+                    {'S02': 'timeout', 'S03': 'success', 'S07': 'success', 'S08': 'cancelled'}),
+    'shutdown': (replay_shutdown, 'operator_closed', {'S01': 'cancelled'}),
+}
+
+
+def instant(text):
+    value = datetime.fromisoformat(text)
+    require(value.utcoffset() is not None, 'Fixture timestamp missing timezone')
+    return value
+
+
+def verify_points(rows, points, expected, layout):
+    require(len(rows) == len(points) == len(expected), 'Incorrect number of CSV or manifest points')
+    stations = {s['id']: s for s in layout['stations']}
+    last_mono, last_sample, publications = -1., ORIGIN, 0
+    for index, ((sid, status), row, point) in enumerate(zip(expected.items(), rows, points), 1):
+        require((row['Detection point'], row['StationID'], row['Status']) == (str(index), sid, status),
+                f'{sid}: incorrect CSV point number, station or status')
+        leg, offset = stations[sid]['expected_turn_index'], stations[sid]['scheduled_offset_s']
+        motion = row['Motion_evidence'].split('; ')
+        require(f'turn_index={leg}' in motion and f'offset_s={offset}' in motion,
+                f'{sid}: CSV timing differs from layout')
+        triggered, result = instant(row['Trigger time']), instant(row['Result time'])
+        require(triggered <= result, f'{sid}: result precedes trigger')
+        temperature = humidity = None
+        if status == 'success':
+            temperature, humidity = float(row['Temperature_°C']), float(row['Humidity_%RH'])
+            require((temperature, humidity) == (23, 51), f'{sid}: incorrect fixture reading')
+            sampled, mono = instant(row['Sampled_at']), float(row['Sampler_monotonic'])
+            publications += 1
+            # The synthetic wall and monotonic clocks have a common origin. Check both
+            # representations and the publication counter, not just the repeated values.
+            require(max(triggered, last_sample) < sampled <= min(result, triggered + timedelta(seconds=3)) and
+                    (triggered - ORIGIN).total_seconds() < mono and last_mono < mono and
+                    math.isclose(mono, (sampled - ORIGIN).total_seconds(), abs_tol=1e-6, rel_tol=0) and
+                    (row['Sampler_successes'], row['Sampler_failures']) == (str(publications), '0'),
+                    f'{sid}: stale, reused or inconsistent fixture publication')
+            last_mono, last_sample = mono, sampled
+        else:
+            require(all(row[key] == '' for key in ('Temperature_°C', 'Humidity_%RH', 'Sampled_at',
+                        'Sampler_monotonic', 'Sampler_successes', 'Sampler_failures')) and row['Explanation'].strip(),
+                    f'{sid}: timeout/cancellation contains a reading or source, or lacks an explanation')
+        shared = {'station_id': sid, 'status': status, 'temperature_c': temperature,
+                  'humidity_pct': humidity, 'triggered_at': row['Trigger time'],
+                  'sampled_at': row['Sampled_at'] or None, 'turn_index': leg, 'offset_s': offset}
+        require(all(point[key] == value for key, value in shared.items()),
+                f'{sid}: manifest point differs from CSV or schedule')
+
+
+def verify_export(output, scenario, run_id, layout):
+    _, stop_reason, expected = SCENARIOS[scenario]
+    root = output / scenario
     run_dir = root / 'room_moving' / run_id
     csv_path = run_dir / f'temperature_points_{run_id}.csv'
     manifest_path = run_dir / 'run_manifest.json'
@@ -176,23 +240,22 @@ def verify_export(root, run_id, expected, plan, layout_id, stop_reason):
     manifest_raw = manifest_path.read_bytes()
     manifest = json.loads(manifest_raw)
     rows = list(csv.DictReader(io.StringIO(csv_raw.decode('utf-8-sig'))))
-    timing = manifest['timed_capture']
-    omissions = [station_id for station_id in plan if station_id not in expected]
-    require(manifest['RunID'] == run_id and manifest['closed_at'], 'Run ID or seal missing')
-    require(manifest['association_mode'] == 'automatic_timed', 'Unexpected acquisition mode')
-    require(manifest['row_count'] == len(rows) == len(expected), 'Incorrect number of records')
-    require([(row['StationID'], row['Status']) for row in rows] == list(expected.items()),
-            'Recorded stations or statuses differ from the expectations')
-    require(all(row['RunID'] == run_id for row in rows), 'CSV contains a different RunID')
-    require(all(not row['Temperature_°C'] and not row['Humidity_%RH'] and row['Explanation']
-                for row in rows if row['Status'] != 'success'), 'Invalid sample contains a reading')
-    require(timing['station_ids'] == list(plan) and timing['expected'] == len(plan)
-            and timing['recorded'] == len(rows) and timing['stop_reason'] == stop_reason
-            and timing['successful'] == list(expected.values()).count('success')
-            and timing['missed_station_ids'] == timing['scheduler_missed_station_ids'] == omissions,
-            'Timed manifest does not match the run')
     digest = hashlib.sha256(csv_raw).hexdigest()
     require(manifest['raw_csv_sha256'] == digest, 'CSV hash differs from sealed manifest')
+    timing = manifest['timed_capture']
+    omissions = [station_id for station_id in PLAN if station_id not in expected]
+    counts = dict(Counter(expected.values()))
+    require(manifest['RunID'] == run_id and manifest['closed_at'], 'Run ID or seal missing')
+    require(manifest['association_mode'] == 'automatic_timed', 'Unexpected acquisition mode')
+    require(all(row['RunID'] == run_id for row in rows), 'CSV contains a different RunID')
+    verify_points(rows, timing['points'], expected, layout)
+    require(manifest['row_count'] == len(rows) and manifest['status_counts'] == counts and
+            timing['station_ids'] == list(PLAN) and timing['expected'] == len(PLAN) and
+            timing['recorded'] == len(rows) and timing['stop_reason'] == stop_reason and
+            timing['successful'] == counts.get('success', 0) and timing['sample_timeout_s'] == 3 and
+            timing['station_count_matched'] is (not omissions) and timing['missed_station_ids'] == omissions and
+            timing['scheduler_missed_station_ids'] == ([] if scenario == 'shutdown' else omissions),
+            'Timed manifest does not match the run')
 
     history = AcquisitionManager(root, no_fetch)
     try:
@@ -201,28 +264,23 @@ def verify_export(root, run_id, expected, plan, layout_id, stop_reason):
                 'A fresh acquisition manager did not reopen the same sealed bytes')
     finally:
         history.close()
-    return {'layout_id': layout_id, 'run_id': run_id, 'csv': csv_path.relative_to(root).as_posix(),
-            'manifest': manifest_path.relative_to(root).as_posix(), 'sha256': digest,
-            'recorded': len(rows), 'successful': timing['successful'], 'missed_station_ids': omissions}
+    return {'layout_id': layout['layout_id'], 'run_id': run_id,
+            'csv': csv_path.relative_to(output).as_posix(), 'manifest': manifest_path.relative_to(output).as_posix(),
+            'sha256': digest, 'recorded': len(rows), 'successful': timing['successful'], 'missed_station_ids': omissions}
 
 
 def generate(output):
     layout = json.loads(LAYOUT_PATH.read_text(encoding='utf-8'))
     output.mkdir(parents=True, exist_ok=False)
     result = {'evidence_class': FIXTURE}
-    scenarios = (('normal', replay_normal, 'route_complete'),
-                 ('interrupted', replay_interrupted, 'operator_stop'))
-    for name, run, reason in scenarios:
+    for name, (run, _, _) in SCENARIOS.items():
         replay = Replay(output / name, layout)
-        plan = replay.route.station_ids
         try:
             replay.start()
             run_id = run(replay)
         finally:
             replay.capture.close()
-        expected = (dict.fromkeys(plan, 'success') if name == 'normal' else
-                    {'S02': 'timeout', 'S03': 'success', 'S07': 'success', 'S08': 'cancelled'})
-        result[name] = verify_export(output / name, run_id, expected, plan, layout['layout_id'], reason)
+        result[name] = verify_export(output, name, run_id, layout)
     (output / 'replay-report.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     return result
 
@@ -233,9 +291,9 @@ def main():
     args = parser.parse_args()
     try:
         result = generate(args.output.resolve())
-    except (OSError, RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, csv.Error) as exc:
         parser.exit(1, f'Replay failed: {exc}\n')
-    for name in ('normal', 'interrupted'):
+    for name in SCENARIOS:
         run = result[name]
         print(f"{name}: {run['recorded']} recorded, {run['successful']} successful, "
               f"{len(run['missed_station_ids'])} missed; CSV and manifest verified")

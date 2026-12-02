@@ -94,6 +94,12 @@ class RouteProgress:
             return None
         return cls(groups, clock=clock, now=now)
 
+    def calibration_layout(self):
+        points = [{'id': sid, 'expected_turn_index': index, 'scheduled_offset_s': offset}
+                  for index, leg in enumerate(self.schedule) for sid, offset in leg]
+        return {'layout_id': LAYOUT_ID,
+                'stations': [dict(point, order=i) for i, point in enumerate(points, 1)]}
+
     @staticmethod
     def unavailable():
         return {'enabled': False, 'layout_id': None, 'state': 'unavailable', 'turn_index': None,
