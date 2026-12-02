@@ -1,5 +1,5 @@
 function result = map_room(csvFiles, outputDirectory, runPurpose)
-%MAP_ROOM Map stationary room runs or explicitly selected moving marker runs.
+%MAP_ROOM Map stationary or moving marker runs, or explicit timed test fixtures.
 % MATLAB R2020b+. csvFiles: string array of raw CSVs or a raw-run directory.
 % Output directory must not already exist. Raw inputs are never modified.
 % Bench diagnostics, failures and invalid rows are saved as exclusions.
@@ -10,7 +10,7 @@ function result = map_room(csvFiles, outputDirectory, runPurpose)
 arguments
     csvFiles
     outputDirectory (1,1) string
-    runPurpose (1,1) string {mustBeMember(runPurpose,["room_stationary","room_moving"])} = "room_stationary"
+    runPurpose (1,1) string {mustBeMember(runPurpose,["room_stationary","room_moving","timed_fixture"])} = "room_stationary"
 end
 % Empty fullfile prefixes refer to the current directory, not a new output tree.
 % Reject them before reading inputs or attempting any filesystem write.
@@ -32,11 +32,18 @@ end
 required = ["RunID","Detection point","Trigger time","Result time", ...
     "Humidity_%RH","Temperature_°C","Status","Explanation","RunPurpose", ...
     "GroupID","RoomID","StationID","X_m","Y_m","SensorHeight_m","Delay_seconds"];
-moving = runPurpose == "room_moving";
+fixture = runPurpose == "timed_fixture";
+moving = runPurpose ~= "room_stationary";
+layout = [];
+if fixture
+    root = fileparts(fileparts(mfilename('fullpath')));
+    layout = jsondecode(fileread(fullfile(root, 'frontend', 'route-layout.json')));
+end
 if moving
     required = [required, "Sampled_at", "Trigger_source", "Motion_evidence"];
 end
 allRows = table();
+movingReasons = strings(0,1);
 for k = 1:numel(files)
     options = detectImportOptions(files(k), 'VariableNamingRule','preserve','Delimiter',',');
     if ~all(ismember(required, string(options.VariableNames)))
@@ -53,7 +60,9 @@ for k = 1:numel(files)
         raw.(field)(ismissing(raw.(field))) = "";
     end
     if moving
-        raw.Marker_plan_matched = repmat(marker_plan_matches(files(k), raw), height(raw), 1);
+        [matched, rejected] = moving_plan_status(files(k), raw, layout);
+        raw.Marker_plan_matched = repmat(matched && ~fixture, height(raw), 1);
+        movingReasons = [movingReasons; repmat(rejected, height(raw), 1)]; %#ok<AGROW>
     end
     raw.SourceFile = repmat(files(k), height(raw), 1);
     allRows = [allRows; raw]; %#ok<AGROW>
@@ -82,8 +91,9 @@ known = ismember(allRows.Status, ["pending","success","sensor_failure","request_
 reason(~known & reason=="") = "unknown_status";
 reason(known & allRows.Status ~= "success" & reason=="") = "non_success_event";
 if moving
-    reason(allRows.RunPurpose ~= runPurpose & reason=="") = "not_a_formal_moving_room_run";
-    reason(~allRows.Marker_plan_matched & reason=="") = "marker_count_or_order_unverified";
+    reason(allRows.RunPurpose ~= "room_moving" & reason=="") = "not_a_formal_moving_room_run";
+    unclassified = reason=="";
+    reason(unclassified) = movingReasons(unclassified);
 else
     reason(allRows.RunPurpose ~= runPurpose & reason=="") = "not_a_formal_stationary_room_run";
 end
@@ -168,8 +178,8 @@ writetable(D, fullfile(outputDirectory, 'accepted_events.csv'));
 writetable(runMeans, fullfile(outputDirectory, 'run_station_means.csv'));
 writetable(summary, fullfile(outputDirectory, 'station_summary.csv'));
 canInterpolate = ns>=3 && rank([sx-mean(sx), sy-mean(sy)])==2;
-plot_field(summary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, moving);
-plot_field(summary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, moving);
+plot_field(summary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, runPurpose, layout);
+plot_field(summary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, runPurpose, layout);
 result = struct('summary',summary,'run_station_means',runMeans, ...
     'accepted_count',height(D),'excluded_count',height(excluded), ...
     'interpolation_used',canInterpolate,'RoomID',D.RoomID(1), ...
@@ -179,30 +189,112 @@ fprintf('Accepted %d events; excluded %d; %d stations. Interpolation: %d.\n', ..
     height(D), height(excluded), ns, canInterpolate);
 end
 
-function matched = marker_plan_matches(csvFile, rows)
-% Marker positions are assigned in route order. Keep incomplete runs for audit.
+function [matched, rejected] = moving_plan_status(csvFile, rows, layout)
 matched = false;
+rejected = "marker_count_or_order_unverified";
+if ~isempty(layout)
+    rejected = "timed_fixture_manifest_or_schedule_unverified";
+elseif any(rows.Trigger_source == "timed_route/passive_next_result")
+    rejected = "timed_position_evidence_unverified";
+    return
+end
 manifestFile = fullfile(fileparts(csvFile), "run_manifest.json");
 if isempty(rows) || ~isfile(manifestFile)
     return
 end
 try
     manifest = jsondecode(fileread(manifestFile));
-    marker = manifest.marker_capture;
-    plan = manifest.metadata.stations;
-    count = height(rows);
-    ids = string({plan.station_id})';
-    matched = string(manifest.purpose) == "room_moving" && ...
-        string(manifest.association_mode) == "automatic_marker" && ...
-        ~isempty(manifest.closed_at) && all(rows.RunID == string(manifest.RunID)) && ...
-        all(rows.Trigger_source == "transverse_marker/passive_next_result") && ...
-        marker.station_count_matched && marker.detected == count && marker.expected == count && ...
-        manifest.row_count == count && isequal(rows.StationID, ids) && ...
-        isequal(rows.("Detection point"), string((1:count)'));
+    if isempty(layout)
+        matched = marker_plan_matches(manifest, rows);
+    else
+        matched = timed_fixture_matches(csvFile, manifest, rows, layout);
+    end
 catch
-    % Missing/invalid metadata excludes these rows without changing the raw CSV.
-    matched = false;
+    % Invalid evidence stays in the exclusion report.
+    return
 end
+if matched
+    rejected = "";
+end
+end
+
+function matched = marker_plan_matches(manifest, rows)
+% Marker positions are assigned in route order. Keep incomplete runs for audit.
+marker = manifest.marker_capture;
+plan = manifest.metadata.stations;
+count = height(rows);
+ids = string({plan.station_id})';
+matched = string(manifest.purpose) == "room_moving" && ...
+    string(manifest.association_mode) == "automatic_marker" && ...
+    ~isempty(manifest.closed_at) && all(rows.RunID == string(manifest.RunID)) && ...
+    all(rows.Trigger_source == "transverse_marker/passive_next_result") && ...
+    marker.station_count_matched && marker.detected == count && marker.expected == count && ...
+    manifest.row_count == count && isequal(rows.StationID, ids) && ...
+    isequal(rows.("Detection point"), string((1:count)'));
+end
+
+function matches = timed_fixture_matches(csvFile, manifest, rows, layout)
+matches = false;
+if string(manifest.association_mode) ~= "automatic_timed" || ...
+        string(manifest.purpose) ~= "room_moving" || ...
+        string(manifest.GroupID) ~= "SOFTWARE_FIXTURE_GROUP" || ...
+        string(manifest.RoomID) ~= "SOFTWARE_FIXTURE_ROOM" || ...
+        ~startsWith(string(manifest.metadata.notes), "SOFTWARE_FIXTURE;") || ...
+        isempty(manifest.closed_at) || manifest.row_count ~= height(rows)
+    return
+end
+if any(rows.RunID ~= string(manifest.RunID) | rows.GroupID ~= string(manifest.GroupID) | ...
+        rows.RoomID ~= string(manifest.RoomID) | rows.Trigger_source ~= "timed_route/passive_next_result" | ...
+        rows.Status == "pending") || string(manifest.raw_csv_sha256) ~= file_sha256(csvFile)
+    return
+end
+capture = manifest.timed_capture;
+ids = string({layout.stations.id})';
+[recognized, order] = ismember(rows.StationID, ids);
+if ~all(recognized) || any(diff(order) <= 0) || capture.expected ~= numel(ids) || ...
+        capture.recorded ~= height(rows) || ~isequal(string(capture.station_ids(:)), ids) || ...
+        ~isequal(rows.("Detection point"), string((1:height(rows))'))
+    return
+end
+points = capture.points;
+planned = layout.stations(order);
+missing = ids(~ismember(ids, rows.StationID));
+if ~isequal(reshape(string(capture.missed_station_ids),[],1), missing) || ...
+        ~isequal(reshape(string(capture.scheduler_missed_station_ids),[],1), missing) || ...
+        ~isequal(string({points.station_id})', rows.StationID) || ...
+        ~isequal(string({points.status})', rows.Status) || ...
+        ~isequal(string({points.triggered_at})', rows.("Trigger time")) || ...
+        ~isequal([points.turn_index], [planned.expected_turn_index]) || ...
+        ~isequal([points.offset_s], [planned.scheduled_offset_s])
+    return
+end
+fixtureX = ([planned.trace_x]' - min([layout.stations.trace_x])) / 100;
+fixtureY = (max([layout.stations.trace_y]) - [planned.trace_y]') / 100;
+if any(~(abs(parse_real_numbers(rows.X_m)-fixtureX) <= 1e-9)) || ...
+        any(~(abs(parse_real_numbers(rows.Y_m)-fixtureY) <= 1e-9)) || ...
+        any(~(abs(parse_real_numbers(rows.SensorHeight_m)-.1) <= 1e-9))
+    return
+end
+success = rows.Status == "success";
+if capture.successful ~= nnz(success)
+    return
+end
+if any(success) && ~isequal(string({points(success).sampled_at})', rows.Sampled_at(success))
+    return
+end
+matches = true;
+end
+
+function hash = file_sha256(filename)
+file = fopen(filename, 'rb');
+if file < 0
+    error('RBE:CannotReadRaw', 'Cannot read original CSV bytes.');
+end
+closeFile = onCleanup(@() fclose(file)); %#ok<NASGU>
+digest = javaMethod('getInstance', 'java.security.MessageDigest', 'SHA-256');
+digest.update(typecast(fread(file, Inf, '*uint8'), 'int8'));
+bytes = typecast(digest.digest(), 'uint8');
+hash = string(lower(reshape(dec2hex(bytes,2).', 1, [])));
 end
 
 function numbers = parse_event_numbers(values)
@@ -296,7 +388,7 @@ for k=1:numel(values)
 end
 end
 
-function plot_field(S, values, label, stem, outputDirectory, interpolate, moving)
+function plot_field(S, values, label, stem, outputDirectory, interpolate, purpose, layout)
 f = figure('Visible','off','Color','w','Position',[100 100 1000 760]);
 cleanup = onCleanup(@() close(f)); %#ok<NASGU>
 ax = axes(f); hold(ax,'on');
@@ -315,11 +407,28 @@ if interpolate
 else
     note = 'Measured points only: fewer than 3 non-collinear stations. No spatial interpolation.';
 end
+if purpose == "timed_fixture"
+    vertices = layout.traced_route.vertices;
+    stations = layout.stations;
+    x0 = min([stations.trace_x]);
+    y0 = max([stations.trace_y]);
+    plot(ax,([vertices.trace_x]-x0)/100,(y0-[vertices.trace_y])/100,':', ...
+        'Color',[.35 .35 .35],'DisplayName','GitHub route sketch');
+    absent = stations(~ismember(string({stations.id}), S.StationID));
+    if ~isempty(absent)
+        plot(ax,([absent.trace_x]-x0)/100,(y0-[absent.trace_y])/100,'x', ...
+            'Color',[.45 .45 .45],'DisplayName','No valid sample');
+    end
+    note = 'Software fixture. Shading, when shown, stays inside the valid fixture sample hull.';
+end
 scatter(ax,S.X_m,S.Y_m,90,values,'filled','MarkerEdgeColor','k');
 text(ax,S.X_m,S.Y_m,"  "+S.StationID,'Interpreter','none','VerticalAlignment','bottom');
 axis(ax,'equal'); grid(ax,'on');
 xlabel(ax,'X / m'); ylabel(ax,'Y / m');
-if moving
+if purpose == "timed_fixture"
+    caption = 'Software fixture | scaled GitHub route schematic';
+    xlabel(ax,'X / fixture units'); ylabel(ax,'Y / fixture units');
+elseif purpose == "room_moving"
     caption = 'Dots = means assigned to marker locations; readings follow the crossing';
 else
     caption = 'Dots = measured station means (equal weight per run)';

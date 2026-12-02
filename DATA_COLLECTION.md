@@ -10,6 +10,26 @@
 
 地图可点开本次各点看读数。停车后该记录自动封存，可在「数据采集」选择运行导出 CSV 与清单；以前的横线历史保留。现有 MATLAB `room_moving` 正式筛选针对旧横线证据，不自动把定时估计认成真实经过测点。
 
+### 用仓库路线做软件回放
+
+在仓库根目录运行以下命令。输出目录每次新建。
+
+```bash
+python tools/replay_timed_acquisition.py --output software-fixture
+python tools/timed_station_calibration.py --template timed-calibration.json
+```
+
+回放使用仓库路线布局、调度器和定时写入器。`normal` 和 `interrupted` 各有一个已封存的 CSV 和 `run_manifest.json`。摘要 `replay-report.json` 记录各自的 RunID、成功数、漏点和 SHA-256。正常用例预期 34 次成功。中断用例保留 S02 超时、S03 和 S07 成功、S08 取消。校准模板保留计划点、路段和时间，但实测字段留空。填写实测值与证据后，可运行 `python tools/timed_station_calibration.py --validate timed-calibration.json --stations-csv measured-stations.csv` 检查并导出站点表。
+
+软件回放明确标记为 `SOFTWARE_FIXTURE`。温湿度使用仓库测试的读数，坐标由 GitHub 示意图换算为夹具坐标。用 MATLAB 打开仓库根目录并执行以下命令。它校验两份原始记录，试绘温度和湿度、叠加示意路线，并在正式模式确认软件样例会被排除。夹具图的坐标单位和标题都标明其来源。
+
+```matlab
+addpath("matlab");
+run_timed_fixture_validation("software-fixture", "software-maps");
+```
+
+仓库里的[软件回放示例](docs/examples/timed-acquisition/README.md)包含原始 CSV、清单、校准模板和两张预览图。正式房间分析需要现场位置证据、同一 RunID 的 CSV 和清单。
+
 ## 手动采集开发记录
 
 日期：2026-11-04。**用户当前不在教室／实际场地，所有现场事项暂缓。** 本轮完成离线软件与证据准备，不补造房间坐标，不要求重复已确认的四轮方向测试。

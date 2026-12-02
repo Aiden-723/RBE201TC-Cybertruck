@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {ROUTE_LAYOUT_ID,validateRouteLayout,routeView,RouteProgress,timedRouteMeasurements,timedPointText}=require('../route-map.js');
+const {ROUTE_LAYOUT_ID,validateRouteLayout,routeView,RouteProgress,timedRouteMeasurements,timedPointText,timedRunText}=require('../route-map.js');
 const layout=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../route-layout.json'),'utf8'));
 const progress=overrides=>({enabled:true,layout_id:ROUTE_LAYOUT_ID,state:'following',turn_index:2,turn_count:15,phase:'following',marker_count:3,leg_marker_count:1,expected_in_leg:4,last_marker:{turn_index:2,sequence_in_leg:1,station_id:'S03',age_s:0.1},mapping:'provisional',sample_age_s:0.05,...overrides});
 const response=data=>({ok:true,json:async()=>data});
@@ -49,11 +49,15 @@ test('manual, waiting, stopped, stale, unavailable, disabled, wrong layout and m
   assert.equal(routeView(layout,progress(),1).leg,null);
 });
 test('timed records are kept after stop only for the matching run; blank failures never become zero',()=>{
-  const m={run_key:'r1',run_id:'csv-id',expected:34,points:[{station_id:'S03',status:'success',temperature_c:22.5,humidity_pct:47,offset_s:4},{station_id:'S04',status:'timeout',temperature_c:null,humidity_pct:null,offset_s:8}]};
+  const m={run_key:'r1',run_id:'csv-id',expected:34,points:[{station_id:'S03',status:'success',temperature_c:22.5,humidity_pct:47,offset_s:4,sampled_at:'2026-12-02T10:00:04.250+00:00'},{station_id:'S04',status:'timeout',temperature_c:null,humidity_pct:null,offset_s:8}]};
   const base=progress({state:'stopped',run_key:'r1',timed_measurements:m});
   const view=timedRouteMeasurements(layout,base);assert.equal(view.recorded,2);assert.equal(view.successful,1);
   assert.match(timedPointText(view.points[0]),/22\.5 °C \/ 47\.0 %RH/);
+  assert.match(timedPointText(view.points[0]),/采样时间 2026-12-02T10:00:04.250/);
   assert.match(timedPointText(view.points[1]),/超时 · — °C \/ — %RH/);
+  assert.doesNotMatch(timedPointText(view.points[1]),/采样时间/);
+  assert.match(timedRunText(layout,view,'stale'),/RunID csv-id · 计划 34 · 已记录 2 · 有效 1 · 未记录 32 · 最后一次收到的记录/);
+  assert.doesNotMatch(timedRunText(layout,view,'following'),/最后一次/);
   assert.equal(timedRouteMeasurements(layout,{...base,run_key:'r2'}),null);
   assert.equal(timedRouteMeasurements(layout,{...base,layout_id:'old'}),null);
   assert.equal(routeView(layout,base).leg,null);
