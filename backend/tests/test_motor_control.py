@@ -97,7 +97,7 @@ class MotorTests(unittest.TestCase):
         session = self.arm()
         with self.assertRaises(ControlError):
             self.arm()
-        for speed in (-1000, 0, 19, 701, 1000, True, 130.0, '130'):
+        for speed in (-1000, 0, 19, 801, 1000, True, 130.0, '130'):
             with self.assertRaises(ControlError):
                 self.drive(session, speed=speed)
         self.assertEqual(self.motor.snapshot()['pwm'], [0]*4)
@@ -107,12 +107,13 @@ class MotorTests(unittest.TestCase):
         motor=MotorControl(wire,clock=lambda:self.now,mode='pwm',startup_boost=True)
         self.addCleanup(motor.close)
         owner=motor.command({'action':'arm'})['session']
-        self.assertEqual(motor.snapshot()['manual_speed_max'],700)
+        self.assertEqual(motor.snapshot()['manual_speed_max'],800)
         wire.packets.clear()
-        for seq,power in enumerate((700,500,300)):
+        for seq,power in enumerate((620,700,800,620)):
             motor.command(dict(action='drive',session=owner,seq=seq,direction='forward',speed=power))
-        self.assertEqual(wire.packets,[b'$pwm:700,700,700,700#',b'$pwm:500,500,500,500#',b'$pwm:300,300,300,300#'])
-        motor.command(dict(action='release',session=owner,seq=3))
+        self.assertEqual(wire.packets,[b'$pwm:620,620,620,620#',b'$pwm:700,700,700,700#',
+                                       b'$pwm:800,800,800,800#',b'$pwm:620,620,620,620#'])
+        motor.command(dict(action='release',session=owner,seq=4))
         self.assertEqual(wire.packets[-1],b'$pwm:0,0,0,0#')
 
     def test_session_handshake_needs_no_manual_confirmation_and_diagnostics_count_writes(self):

@@ -1,5 +1,14 @@
 # MATLAB 房间温湿度地图（尚待真实 MATLAB 执行及正式数据）
 
+## 自主巡线的横线采集数据
+
+把同一运行的原始 CSV 和清单放进单独文件夹，清单名为 run_manifest.json。运行结束且横线数量和站点表一致后，使用移动采样模式生成 temperature.png 和 humidity.png。
+
+    addpath("/实际路径/RBE201TC-Cybertruck/matlab")
+    map_room("/真实数据/本次RunID", "/新的输出目录/房间地图", "room_moving")
+
+坐标来自横线的实测位置，传感器在经过横线后发布读数。报告应保留读数延迟和它带来的位置误差。无坐标联调、采样失败、站点数量不匹配的运行保留为检查证据。省略第三个参数时使用原有停稳采集分析模式。
+
 **2026-11-11状态：37个软件测试已写，MATLAB实际执行0个。** 本机PATH及有界安装位置未找到MATLAB入口；只进行了源码复核、测试准备和MISS_HIT 0.9.44静态检查。静态通过不代表数值、MATLAB API、图形导出或夹具清理已通过运行验证。
 
 当前[地图脚本](<matlab/map_room.m>)要求MATLAB R2020b+。本轮只修现有输入/输出可靠性；**没有加入房间底图、边界mask或露点，没有修改统计、用途筛选和绘图方法，没有生成正式地图。** 本轮证据见[MATLAB QA](<outputs/RBE201TC_MATLAB_ENERGY_20261111/matlab/QA_REPORT.md>)和[环境探针](<outputs/RBE201TC_MATLAB_ENERGY_20261111/matlab/environment_probes.json>)。

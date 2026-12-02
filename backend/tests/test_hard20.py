@@ -50,13 +50,17 @@ class Hard20Tests(unittest.TestCase):
 
 class PWMHard20Tests(Hard20Tests):
  command_mode='pwm'
- cruise=600
- initial=600
+ cruise=650
+ initial=650
+
+ def test_other_pwm_automatic_gears_are_rejected(self):
+  for speed in (600, 700, 800):
+   with self.assertRaises(ValueError):self.f.heartbeat(self.owner, self.seq+1, speed=speed)
 
  def test_pwm_is_used_for_manual_adjustment_and_stop(self):
   self.f.stop()
   owner=self.motor.command({'action':'arm'})['session']
-  for seq,speed in enumerate((550,620,700)):
+  for seq,speed in enumerate((620,700,800)):
    self.motor.command(dict(action='drive',session=owner,seq=seq,direction='forward',speed=speed))
    self.assertEqual(self.wire.packets[-1],('$pwm:'+','.join([str(speed)]*4)+'#').encode())
   self.motor.command(dict(action='release',session=owner,seq=3))

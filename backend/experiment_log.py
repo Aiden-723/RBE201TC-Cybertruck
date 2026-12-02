@@ -2,9 +2,8 @@
 
 The first eight CSV columns retain the course event schema. Every new event is
 committed as pending before any HTTP request, then updated in place at most once.
-Only the existing sampler's NEXT published outcome is eligible; last_good/history
-are never substituted. This is stationary, manually located acquisition, NOT an
-autonomous marker-triggered DHT request or proof that the chassis has stopped.
+Only a new published sampler outcome is eligible; last_good/history are never
+substituted. Moving runs associate measurements with the marker coordinates.
 """
 from collections import Counter
 from dataclasses import dataclass
@@ -28,6 +27,8 @@ FIELDS = COURSE_FIELDS + ('RunPurpose', 'GroupID', 'RoomID', 'StationID', 'X_m',
                          'Sampler_monotonic', 'Sampler_successes', 'Sampler_failures',
                          'Delay_seconds', 'Motion_evidence', 'Notes')
 FINAL_STATES = {'success', 'sensor_failure', 'request_failure', 'timeout', 'cancelled'}
+FORMAL_PURPOSES = ('room_stationary', 'room_moving')
+PURPOSES = ('bench_diagnostic', *FORMAL_PURPOSES)
 
 
 def timestamp(value):
@@ -75,17 +76,24 @@ class RunLog:
                  association_mode='manual_stationary'):
         if transport not in ('http_get', 'in_process_snapshot'):
             raise ValueError('Unknown observation transport')
-        if purpose not in ('bench_diagnostic', 'room_stationary'):
+        if purpose not in PURPOSES:
             raise ValueError('Unknown run purpose')
-        if motion_policy not in ('zero_command', 'sensor_only'):
+        if motion_policy not in ('zero_command', 'sensor_only', 'marker_moving', 'timed_route'):
             raise ValueError('Unknown motion observation policy')
         if motion_policy == 'sensor_only' and purpose != 'bench_diagnostic':
             raise ValueError('Sensor-only recording is restricted to bench diagnostics')
-        if association_mode not in ('manual_stationary', 'automatic_stationary'):
+        if association_mode not in ('manual_stationary', 'automatic_stationary', 'automatic_marker', 'automatic_timed'):
             raise ValueError('Unknown station association mode')
+        marker_run = association_mode == 'automatic_marker'
+        timed_run = association_mode == 'automatic_timed'
+        if (marker_run != (motion_policy == 'marker_moving') or timed_run != (motion_policy == 'timed_route')
+                or ((marker_run or timed_run) and purpose == 'room_stationary')):
+            raise ValueError('Automatic moving capture requires its matching observation policy')
+        if purpose == 'room_moving' and not (marker_run or timed_run):
+            raise ValueError('Moving room data requires automatic capture')
         self.association_mode = association_mode
         self.motion_policy = motion_policy
-        if purpose == 'room_stationary' and (not group_id.strip() or not room_id.strip()):
+        if purpose in FORMAL_PURPOSES and (not group_id.strip() or not room_id.strip()):
             raise ValueError('Formal capture requires GroupID and RoomID')
         self.now = now or (lambda: datetime.now().astimezone())
         started = self.now()
@@ -106,7 +114,11 @@ class RunLog:
             'schema_version': '1.0', 'RunID': self.run_id, 'purpose': purpose,
             'GroupID': group_id, 'RoomID': room_id, 'started_at': stamp,
             'association_mode': association_mode,
-            'acquisition': ('automatic stationary task; observe next outcome; external stationarity evidence required'
+            'acquisition': ('scheduled route time; observe a distinct DHT publication after the planned instant'
+                            if timed_run else
+                            'autonomous transverse marker; observe the next published DHT outcome'
+                            if marker_run else
+                            'automatic stationary task; observe next outcome; external stationarity evidence required'
                             if association_mode == 'automatic_stationary' else
                             'sensor-only bench; observe next outcome; motion is unknown'
                             if motion_policy == 'sensor_only' else
@@ -115,7 +127,13 @@ class RunLog:
                             'manual stationary; observe next outcome from existing in-process sampler snapshot'),
             'acquisition_transport': transport,
             'motion_policy': motion_policy,
-            'sampling_limitations': 'Trigger is not a native READ request or physical sample instant; keep vehicle and sensor stationary until result. Motion feedback is unverified.',
+            'sampling_limitations': (
+                'Time-triggered points are not detected transverse markers or measured vehicle positions. '
+                'Coordinates are team-supplied; the DHT publication occurs after the scheduled trigger while moving.'
+                if timed_run else
+                'Coordinates locate the detected marker. The DHT publication can occur farther along the route.'
+                if marker_run else
+                'Trigger is not a native READ request or physical sample instant; keep vehicle and sensor stationary until result. Motion feedback is unverified.'),
             'metadata': metadata or {}, 'closed_at': None,
         }
         self._atomic(self.manifest_path, json.dumps(self.manifest, ensure_ascii=False,
@@ -152,22 +170,34 @@ class RunLog:
         self._atomic(self.path, output.getvalue().encode('utf-8-sig'))
         self.records = records
 
-    def begin(self, station):
+    def begin(self, station, *, triggered_at=None, turn_index=None, offset_s=None):
         if self.closed:
             raise ValueError('Run is closed')
-        station.validate(self.purpose == 'room_stationary')
+        marker_run = self.association_mode == 'automatic_marker'
         point = str(len(self.records) + 1)
+        if station is None and marker_run:
+            station = Station('UNMATCHED_' + point)
+        else:
+            station.validate(self.purpose in FORMAL_PURPOSES)
         row = dict.fromkeys(FIELDS, '')
         row.update({'RunID': self.run_id, 'Detection point': point,
-                    'Trigger time': timestamp(self.now()), 'Status': 'pending',
+                    'Trigger time': timestamp(self.now() if triggered_at is None else triggered_at),
+                    'Status': 'pending',
                     'RunPurpose': self.purpose, 'GroupID': self.group_id,
                     'RoomID': self.room_id, 'StationID': station.station_id,
                     'X_m': '' if station.x_m is None else station.x_m,
                     'Y_m': '' if station.y_m is None else station.y_m,
                     'SensorHeight_m': '' if station.height_m is None else station.height_m,
-                    'Trigger_source': ('automatic_station/passive_next_result' if self.association_mode == 'automatic_stationary'
+                    'Trigger_source': ('timed_route/passive_next_result' if self.association_mode == 'automatic_timed' else
+                                       'transverse_marker/passive_next_result' if marker_run else
+                                       'automatic_station/passive_next_result' if self.association_mode == 'automatic_stationary'
                                        else 'manual_station/passive_next_result'),
-                    'Motion_evidence': ('motor_interface_disabled; actual_motion_unknown; bench_only'
+                    'Motion_evidence': (f'timed_route; turn_index={turn_index}; offset_s={offset_s}; '
+                                        'scheduled_time_only; actual_position_unverified'
+                                        if self.association_mode == 'automatic_timed' else
+                                        f'autonomous_marker; after_turn={turn_index}; coordinates_at_trigger'
+                                        if marker_run else
+                                        'motor_interface_disabled; actual_motion_unknown; bench_only'
                                         if self.motion_policy == 'sensor_only' else
                                         'zero_command_required; actual_stationary_unverified'),
                     'Notes': station.notes})
@@ -195,6 +225,8 @@ class RunLog:
                     'Explanation': explanation,
                     'Delay_seconds': '' if delay < 0 else round(delay, 3)})
         if status == 'success':
+            if self.purpose in FORMAL_PURPOSES and any(row[key] == '' for key in ('X_m', 'Y_m', 'SensorHeight_m')):
+                raise ValueError('A successful room event requires measured coordinates')
             if not isinstance(value, dict):
                 raise ValueError('Success requires a current valid sample')
             row['Temperature_°C'] = number(value.get('temperature_c'), -20, 80)

@@ -12,7 +12,7 @@ class ControlError(Exception):
 MANUAL_MIN_SPEED = 20
 MANUAL_STANDARD_MIN_SPEED = 80
 MANUAL_SPEED_MAX = 220
-MANUAL_PWM_GEARS = (550, 620, 700)
+MANUAL_PWM_GEARS = (620, 700, 800)
 
 
 def mix(direction, speed, *, maximum=MANUAL_SPEED_MAX):

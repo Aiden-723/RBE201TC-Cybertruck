@@ -123,6 +123,17 @@ class AcquisitionClient{
 
 function mountAcquisition(){
   const $=id=>document.getElementById(id);if(!$('acquisition-panel'))return;
+  const selection=()=>{
+    const value=$('acq-purpose').value;
+    const automatic=value==='marker_test'||value==='room_moving';
+    return {automatic,formal:value==='room_stationary'||value==='room_moving',
+      value:value==='marker_test'?'bench_diagnostic':value};
+  };
+  const purpose=()=>{
+    const {automatic,formal}=selection();
+    $('acq-formal').hidden=!formal;
+    $('acq-start').textContent=automatic?'新建自动采集':formal?'新建正式站点运行':'新建联调运行';
+  };
   function options(element,items,selected){
     const signature=JSON.stringify(items);
     if(element.dataset.signature!==signature){element.replaceChildren(...items.map(([value,label])=>{const item=document.createElement('option');item.value=value;item.textContent=label;return item;}));element.dataset.signature=signature;}
@@ -134,12 +145,18 @@ function mountAcquisition(){
     $('acq-connection').className='sensor-badge '+(available?'live':'');
     $('acq-config').disabled=!available||!!active||state.busy||client.commanding;
     const sensorOnly=state.sensor_only===true;
-    $('acq-mode').textContent=sensorOnly?'桌面传感器测试 · 电机接口未开启；仅保存联调数据，不用于房间地图。':'站点记录 · 需保持实物停稳；正式数据必须关联实测坐标。';
+    const timed=state.timed_enabled===true, hasAutomatic=timed||state.marker_enabled===true;
+    for(const id of ['acq-purpose-marker-test','acq-purpose-marker-room']){
+      const option=$(id);
+      if(option)option.hidden=option.disabled=!hasAutomatic;
+    }
+    if($('acq-purpose-marker-test'))$('acq-purpose-marker-test').textContent=timed?'自动定时联调':'自动横线联调';
+    if($('acq-purpose-marker-room'))$('acq-purpose-marker-room').textContent=timed?'自动房间定时采集':'自动房间采集';
+    $('acq-mode').textContent=sensorOnly?'桌面传感器测试 · 电机接口未开启；仅保存联调数据，不用于房间地图。':timed?'从起点自动驾驶即保存定时联调；正式采集请先导入 S01–S34 的实测站点表。位置按时间估计。':'站点记录 · 需保持实物停稳；正式数据必须关联实测坐标。';
     $('acq-purpose-formal').disabled=sensorOnly;
-    if(sensorOnly&&$('acq-purpose').value==='room_stationary'){
+    if((sensorOnly&&selection().formal)||(!hasAutomatic&&selection().automatic)){
       $('acq-purpose').value='bench_diagnostic';
-      $('acq-formal').hidden=true;
-      $('acq-start').textContent='新建联调运行';
+      purpose();
     }
     $('acq-start').disabled=!available||!!active||state.busy||client.commanding;
     options($('acq-run'),state.runs?.map(r=>[r.run_id,(r.purpose==='bench_diagnostic'?'联调 · ':'正式 · ')+r.run_id])||[],client.selectionPending?client.viewRun:run?.run_id);
@@ -147,35 +164,49 @@ function mountAcquisition(){
     const stationValue=$('acq-station').value;
     options($('acq-station'),(state.stations||[]).map(id=>[id,id]),stationValue);
     const viewingActive=!!active&&run?.run_id===active;
+    const timedRun=run?.association_mode==='automatic_timed';
+    const automaticRun=state.operation==='marker'||viewingActive&&(timedRun||run?.association_mode==='automatic_marker');
     $('acq-station').disabled=!available||!viewingActive||state.busy||client.commanding;
     $('acq-capture').disabled=!available||!viewingActive||state.busy||state.closing||client.commanding;
-    $('acq-cancel').disabled=!available||!state.busy||state.committing||state.closing||client.commanding;
+    $('acq-cancel').disabled=!available||!state.busy||automaticRun||state.committing||state.closing||client.commanding;
     $('acq-close').disabled=!available||!active||state.closing||client.commanding;
     $('acq-csv').disabled=$('acq-manifest').disabled=!available||!run||client.commanding;
-    $('acq-run-info').textContent=client.selectionPending?'正在载入所选运行；暂不允许记录或导出旧视图。':run?(run.purpose==='bench_diagnostic'?'联调采集':'正式站点')+' · '+(run.closed_at?'已结束':run.interrupted?'异常中断':'采集中'):available?'尚无运行；不会自动采集。':'等待采集接口，原电机控制独立运行。';
-    const message=client.error||client.networkError||state.error;
-    $('acq-message').textContent=message?(message==='result_committing'?'结果已开始落盘，取消未被接受；可等待结果或结束运行。':ACQ_ERRORS[message]||message):client.selectionPending?'正在确认视图…':state.operation==='start'?'正在创建并保存新运行…':state.operation==='close'?'正在保存最终清单并结束运行…':state.closing?'正在完成本条收尾并结束运行…':state.committing?'结果正在落盘；终态提交开始后不能再取消。':state.busy?'等待下一次新发布结果，请保持实物停稳…':active?'已就绪：实物停稳并适应后，点击“记录下一条结果”。':'先新建运行；没有现场坐标时只做联调。';
+    const marker=run?.marker_capture;
+    const markerSummary=marker?.expected!=null?' · 横线 '+marker.detected+' / '+marker.expected+(marker.station_count_matched?'':' · 测点数待核对'):'';
+    const runTitle=timedRun?'自动定时采集（位置估计）':run?.association_mode==='automatic_marker'?'自动横线采集':run?.purpose==='bench_diagnostic'?'联调采集':'正式站点';
+    const timingSummary=timedRun?' · '+run.event_count+' / 34 个计划点':'';
+    $('acq-run-info').textContent=client.selectionPending?'正在载入所选运行；暂不允许记录或导出旧视图。':run?runTitle+' · '+(run.closed_at?'已结束':run.interrupted?'异常中断':state.timed_prepared_run_id===run.run_id?'等待自动驾驶':'采集中')+markerSummary+timingSummary:available?(timed?'从起点开启自动驾驶后开始定时采集。':'尚无运行；不会自动采集。'):'等待采集接口';
+    const message=client.error||client.networkError||state.error||state.timed_error;
+    $('acq-message').textContent=message?(message==='result_committing'?'结果已开始落盘，取消未被接受；可等待结果或结束运行。':ACQ_ERRORS[message]||message):client.selectionPending?'正在确认视图…':state.operation==='start'?'正在创建并保存新运行…':state.operation==='close'?'正在保存最终清单并结束运行…':state.closing?'正在完成本条收尾并结束运行…':state.committing?'结果正在落盘；终态提交开始后不能再取消。':state.timed_running?'正在定时采集；停车后自动保存，可以导出。':state.timed_prepared_run_id?'正式点位已准备；请在图示起点开始自动驾驶。':state.timed_preparing?'正在核对并保存正式点位计划…':automaticRun?(state.marker_running?'正在自动记录短横线。':'采集就绪，请开始自动驾驶。'):state.busy?'等待下一次新发布结果，请保持实物停稳…':active?'已就绪：实物停稳并适应后，点击“记录下一条结果”。':timed?'从起点自动行驶即可记录。':'先新建运行；没有现场坐标时可选自动横线联调。';
     $('acq-message').hidden=!message&&!state.busy&&!state.operation&&!state.closing&&!state.committing&&!client.selectionPending;
     $('acq-message').classList.toggle('acq-error',!!message);
     const fragment=document.createDocumentFragment();
     if(!run?.events?.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;td.textContent='尚无事件';tr.append(td);fragment.append(tr);}
     for(const event of run?.events||[]){
       const tr=document.createElement('tr');tr.dataset.status=event.Status;
-      for(const value of [event['Detection point'],event['Trigger time'],acquisitionReading(event,'Temperature_°C'),acquisitionReading(event,'Humidity_%RH'),ACQ_STATUS[event.Status]||event.Status,event.Explanation||'']){const td=document.createElement('td');td.textContent=value;tr.append(td);}
+      const label=(run.association_mode==='automatic_marker'||timedRun)&&event.StationID?event['Detection point']+' · '+event.StationID:event['Detection point'];
+      for(const value of [label,event['Trigger time'],acquisitionReading(event,'Temperature_°C'),acquisitionReading(event,'Humidity_%RH'),ACQ_STATUS[event.Status]||event.Status,event.Explanation||'']){const td=document.createElement('td');td.textContent=value;tr.append(td);}
       fragment.append(tr);
     }
     $('acq-events').replaceChildren(fragment);
     $('acq-counts').textContent=run?'共'+run.event_count+'条 · '+Object.entries(run.status_counts||{}).map(([key,n])=>(ACQ_STATUS[key]||key)+' '+n).join(' / ')+'':'暂无记录';
   }});
   const showError=error=>{client.error=error.message;client.change(client.state);};
-  const purpose=()=>{$('acq-formal').hidden=$('acq-purpose').value!=='room_stationary';$('acq-start').textContent=$('acq-purpose').value==='room_stationary'?'新建正式站点运行':'新建联调运行';};
   $('acq-purpose').addEventListener('change',purpose);purpose();
   $('acq-start-form').addEventListener('submit',async event=>{
     event.preventDefault();
     try{
-      const formal=$('acq-purpose').value==='room_stationary';
-      const data={action:'start_run',purpose:$('acq-purpose').value,notes:$('acq-notes').value};
-      if(formal){data.group_id=$('acq-group').value.trim();data.room_id=$('acq-room').value.trim();data.stations=parseStationCSV($('acq-stations').value);if(!data.group_id||!data.room_id)throw Error('实际组号和唯一房间标识尚未填写。');}
+      const {automatic,formal,value}=selection();
+      const data={action:'start_run',purpose:value,notes:$('acq-notes').value};
+      if(automatic)data.trigger=client.state.timed_enabled?'timed':'marker';
+      if(formal){
+        data.group_id=$('acq-group').value.trim();data.room_id=$('acq-room').value.trim();data.stations=parseStationCSV($('acq-stations').value);
+        if(!data.group_id||!data.room_id)throw Error('实际组号和唯一房间标识尚未填写。');
+        if(data.trigger==='timed'){
+          const ids=new Set(data.stations.map(s=>s.station_id));
+          if(ids.size!==34||!Array.from({length:34},(_,i)=>'S'+String(i+1).padStart(2,'0')).every(id=>ids.has(id)))throw Error('定时正式采集须填写 S01–S34 的全部实测站点；按 ID 对应，不按 CSV 行序。');
+        }
+      }
       await client.command(data);
     }catch(error){showError(error);}
   });

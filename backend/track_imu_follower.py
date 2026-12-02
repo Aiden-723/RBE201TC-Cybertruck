@@ -27,7 +27,7 @@ class TrackImuFollower(PositiveArcFollower):
             raise ValueError('invalid_final_sharp_right')
         self._pwm_mode = getattr(motor, 'mode', None) == 'pwm'
         if self._pwm_mode:
-            speed = 600
+            speed = 650
             self.control_policy = f'line_track_pwm{speed}_20261127'
             self.autonomy_speeds = (speed,)
             self.maximum_start_speed = speed

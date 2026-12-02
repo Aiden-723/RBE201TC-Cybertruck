@@ -506,12 +506,21 @@ test('automatic speed is fixed at20 and cannot select a higher gear',()=>{
   c.setAutonomySpeed(30);assert.equal(c.autoSpeed,20);
 });
 
-test('PWM automatic control adopts its sole 600 gear',()=>{
+test('PWM automatic control adopts its sole 650 gear',()=>{
   const c=new WheelControl({fetch:async()=>{throw Error('fixture');}});
-  c.emit({autonomy:{speed_gears:[600]}});
-  assert.equal(c.autoSpeed,600);
-  c.setAutonomySpeed(550);
-  assert.equal(c.autoSpeed,600);
+  c.emit({autonomy:{speed_gears:[650]}});
+  assert.equal(c.autoSpeed,650);
+  c.setAutonomySpeed(800);
+  assert.equal(c.autoSpeed,650);
+});
+
+test('manual PWM markup offers only three labeled gears with 620 selected',()=>{
+  const fs=require('node:fs'), path=require('node:path');
+  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  const panel=html.match(/id="manual-pwm-gears"[^>]*>(.*?)<\/div>/s)[1];
+  assert.deepEqual([...panel.matchAll(/value="(\d+)" aria-pressed="(true|false)"><span>([^<]+)/g)].map(m=>[Number(m[1]),m[2],m[3]]),
+    [[620,'true','低速'],[700,'false','中速'],[800,'false','高速']]);
+  assert.match(fs.readFileSync(path.join(__dirname,'../control.js'),'utf8'),/let manualPwmSpeed=620;/);
 });
 
 test('adding a steering key immediately sends a combined command without waiting for the interval',async()=>{

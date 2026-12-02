@@ -218,7 +218,7 @@ function mountWheelControl() {
   const speedSlider=$('drive-speed');
   const pwmGearPanel=$('manual-pwm-gears'), pwmButtons=[...(pwmGearPanel?.querySelectorAll?.('button')??[])];
   const autoLow=$('auto-speed-20');
-  let manualPwmSpeed=550;
+  let manualPwmSpeed=620;
   const heldKeys=new Set();let heldPointer=null;
   const clearHeld=()=>{heldKeys.clear();heldPointer=null;};
   const labels={loading:'正在连接',arming:'正在连接电机',disabled:'电机接口未开启',switching:'切换中',stopped:'就绪',armed:'就绪',

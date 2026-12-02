@@ -21,6 +21,29 @@ classdef TestMapRoom < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function movingMarkerRunProducesTwoMaps(testCase)
+            rows = moving_fixture();
+            source = testCase.writeFixture(rows);
+            write_marker_manifest(source, rows, true);
+            destination = testCase.nextOutput();
+            result = map_room(source, destination, "room_moving");
+            testCase.verifyEqual(result.accepted_count, 3);
+            testCase.verifyEqual(result.run_purpose, "room_moving");
+            testCase.verifyTrue(isfile(fullfile(destination, "temperature.png")));
+            testCase.verifyTrue(isfile(fullfile(destination, "humidity.png")));
+        end
+
+        function unmatchedMovingRunCannotGenerateMaps(testCase)
+            rows = moving_fixture();
+            source = testCase.writeFixture(rows);
+            write_marker_manifest(source, rows, false);
+            destination = testCase.nextOutput();
+            testCase.verifyError(@() map_room(source, destination, "room_moving"), 'RBE:NoValidRoomData');
+            excluded = read_output(struct('output_directory', destination), 'excluded_rows.csv');
+            testCase.verifyEqual(excluded.Exclusion_reason, repmat("marker_count_or_order_unverified", 3, 1));
+            testCase.verifyFalse(isfile(fullfile(destination, "temperature.png")));
+        end
+
         function rejectsFractionsRoundedToIntegersAndExtremeExponents(testCase)
             rows = fixture_events(6);
             rows.("Detection point") = ["1.0000000000000001"; ...
@@ -491,10 +514,29 @@ rows.X_m = string(x);
 rows.Y_m = string(y);
 end
 
+function rows = moving_fixture()
+rows = station_fixture([0; 1; 0], [0; 0; 1]);
+rows.RunPurpose(:) = "room_moving";
+rows.Sampled_at = rows.("Result time");
+rows.Trigger_source = repmat("transverse_marker/passive_next_result", height(rows), 1);
+rows.Motion_evidence = repmat("autonomous_marker; coordinates_at_trigger", height(rows), 1);
+end
+
+function write_marker_manifest(rawPath, rows, matched)
+stations = struct('station_id', cellstr(rows.StationID));
+marker = struct('station_count_matched', matched, 'detected', height(rows), 'expected', height(rows));
+manifest = struct('RunID', rows.RunID(1), 'purpose', 'room_moving', ...
+    'association_mode', 'automatic_marker', 'closed_at', rows.("Result time")(1), ...
+    'row_count', height(rows), 'marker_capture', marker, 'metadata', struct('stations', stations));
+file = fopen(fullfile(fileparts(rawPath), "run_manifest.json"), 'wt');
+cleanup = onCleanup(@() fclose(file)); %#ok<NASGU>
+fprintf(file, '%s', jsonencode(manifest));
+end
+
 function rows = read_output(result, filename)
 % Import audit CSV text explicitly, just as the production importer does.
 path = fullfile(result.output_directory, filename);
-options = detectImportOptions(path, 'VariableNamingRule', 'preserve');
+options = detectImportOptions(path, 'VariableNamingRule', 'preserve', 'Delimiter', ',');
 options = setvartype(options, options.VariableNames, 'string');
 rows = readtable(path, options);
 end

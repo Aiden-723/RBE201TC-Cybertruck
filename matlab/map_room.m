@@ -1,14 +1,16 @@
-function result = map_room(csvFiles, outputDirectory)
-%MAP_ROOM Map measured, stationary room runs; never create synthetic samples.
+function result = map_room(csvFiles, outputDirectory, runPurpose)
+%MAP_ROOM Map stationary room runs or explicitly selected moving marker runs.
 % MATLAB R2020b+. csvFiles: string array of raw CSVs or a raw-run directory.
 % Output directory must not already exist. Raw inputs are never modified.
 % Bench diagnostics, failures and invalid rows are saved as exclusions.
 % One mean per RunID/StationID is calculated before equal-weight run averages.
 % Interpolation is confined to the measured-point convex hull, NOT a room mask.
+% For room_moving, keep each run_manifest.json next to its raw CSV.
 
 arguments
     csvFiles
     outputDirectory (1,1) string
+    runPurpose (1,1) string {mustBeMember(runPurpose,["room_stationary","room_moving"])} = "room_stationary"
 end
 % Empty fullfile prefixes refer to the current directory, not a new output tree.
 % Reject them before reading inputs or attempting any filesystem write.
@@ -30,9 +32,13 @@ end
 required = ["RunID","Detection point","Trigger time","Result time", ...
     "Humidity_%RH","Temperature_°C","Status","Explanation","RunPurpose", ...
     "GroupID","RoomID","StationID","X_m","Y_m","SensorHeight_m","Delay_seconds"];
+moving = runPurpose == "room_moving";
+if moving
+    required = [required, "Sampled_at", "Trigger_source", "Motion_evidence"];
+end
 allRows = table();
 for k = 1:numel(files)
-    options = detectImportOptions(files(k), 'VariableNamingRule','preserve');
+    options = detectImportOptions(files(k), 'VariableNamingRule','preserve','Delimiter',',');
     if ~all(ismember(required, string(options.VariableNames)))
         error('RBE:Schema', 'Missing coordinates/purpose/schema in %s. Do not guess locations for legacy logs.', files(k));
     end
@@ -45,6 +51,9 @@ for k = 1:numel(files)
     for field = required
         raw.(field) = string(raw.(field));
         raw.(field)(ismissing(raw.(field))) = "";
+    end
+    if moving
+        raw.Marker_plan_matched = repmat(marker_plan_matches(files(k), raw), height(raw), 1);
     end
     raw.SourceFile = repmat(files(k), height(raw), 1);
     allRows = [allRows; raw]; %#ok<AGROW>
@@ -72,7 +81,12 @@ reason(badIdentity) = "invalid_run_or_event_identifier";
 known = ismember(allRows.Status, ["pending","success","sensor_failure","request_failure","timeout","cancelled"]);
 reason(~known & reason=="") = "unknown_status";
 reason(known & allRows.Status ~= "success" & reason=="") = "non_success_event";
-reason(allRows.RunPurpose ~= "room_stationary" & reason=="") = "not_a_formal_stationary_room_run";
+if moving
+    reason(allRows.RunPurpose ~= runPurpose & reason=="") = "not_a_formal_moving_room_run";
+    reason(~allRows.Marker_plan_matched & reason=="") = "marker_count_or_order_unverified";
+else
+    reason(allRows.RunPurpose ~= runPurpose & reason=="") = "not_a_formal_stationary_room_run";
+end
 badLocation = empty_or_padded(allRows.StationID) | empty_or_padded(allRows.GroupID) | ...
     empty_or_padded(allRows.RoomID) | ~isfinite(x) | ~isfinite(y) | ~isfinite(h) | h<0;
 reason(badLocation & reason=="") = "missing_or_invalid_measured_location";
@@ -154,15 +168,41 @@ writetable(D, fullfile(outputDirectory, 'accepted_events.csv'));
 writetable(runMeans, fullfile(outputDirectory, 'run_station_means.csv'));
 writetable(summary, fullfile(outputDirectory, 'station_summary.csv'));
 canInterpolate = ns>=3 && rank([sx-mean(sx), sy-mean(sy)])==2;
-plot_field(summary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate);
-plot_field(summary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate);
+plot_field(summary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, moving);
+plot_field(summary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, moving);
 result = struct('summary',summary,'run_station_means',runMeans, ...
     'accepted_count',height(D),'excluded_count',height(excluded), ...
     'interpolation_used',canInterpolate,'RoomID',D.RoomID(1), ...
-    'GroupID',D.GroupID(1),'output_directory',outputDirectory);
+    'GroupID',D.GroupID(1),'run_purpose',runPurpose,'output_directory',outputDirectory);
 save(fullfile(outputDirectory, 'analysis.mat'), 'result');
 fprintf('Accepted %d events; excluded %d; %d stations. Interpolation: %d.\n', ...
     height(D), height(excluded), ns, canInterpolate);
+end
+
+function matched = marker_plan_matches(csvFile, rows)
+% Marker positions are assigned in route order. Keep incomplete runs for audit.
+matched = false;
+manifestFile = fullfile(fileparts(csvFile), "run_manifest.json");
+if isempty(rows) || ~isfile(manifestFile)
+    return
+end
+try
+    manifest = jsondecode(fileread(manifestFile));
+    marker = manifest.marker_capture;
+    plan = manifest.metadata.stations;
+    count = height(rows);
+    ids = string({plan.station_id})';
+    matched = string(manifest.purpose) == "room_moving" && ...
+        string(manifest.association_mode) == "automatic_marker" && ...
+        ~isempty(manifest.closed_at) && all(rows.RunID == string(manifest.RunID)) && ...
+        all(rows.Trigger_source == "transverse_marker/passive_next_result") && ...
+        marker.station_count_matched && marker.detected == count && marker.expected == count && ...
+        manifest.row_count == count && isequal(rows.StationID, ids) && ...
+        isequal(rows.("Detection point"), string((1:count)'));
+catch
+    % Missing/invalid metadata excludes these rows without changing the raw CSV.
+    matched = false;
+end
 end
 
 function numbers = parse_event_numbers(values)
@@ -256,7 +296,7 @@ for k=1:numel(values)
 end
 end
 
-function plot_field(S, values, label, stem, outputDirectory, interpolate)
+function plot_field(S, values, label, stem, outputDirectory, interpolate, moving)
 f = figure('Visible','off','Color','w','Position',[100 100 1000 760]);
 cleanup = onCleanup(@() close(f)); %#ok<NASGU>
 ax = axes(f); hold(ax,'on');
@@ -279,7 +319,12 @@ scatter(ax,S.X_m,S.Y_m,90,values,'filled','MarkerEdgeColor','k');
 text(ax,S.X_m,S.Y_m,"  "+S.StationID,'Interpreter','none','VerticalAlignment','bottom');
 axis(ax,'equal'); grid(ax,'on');
 xlabel(ax,'X / m'); ylabel(ax,'Y / m');
-title(ax,{label; 'Dots = measured station means (equal weight per run)'},'Interpreter','none');
+if moving
+    caption = 'Dots = means assigned to marker locations; readings follow the crossing';
+else
+    caption = 'Dots = measured station means (equal weight per run)';
+end
+title(ax,{label; caption},'Interpreter','none');
 bar = colorbar(ax); bar.Label.String=label; bar.Label.Interpreter='none';
 colormap(ax,parula);
 annotation(f,'textbox',[0.05 0.005 0.9 0.08],'String',note,'EdgeColor','none','Interpreter','none');

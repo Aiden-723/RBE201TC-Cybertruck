@@ -4,6 +4,7 @@ Startup reads a bounded history cache. All mutations and fsync run on one worker
 HTTP status and export use last-committed memory snapshots, never on-demand disk.
 """
 from collections import Counter
+import copy
 import csv
 import hashlib
 import io
@@ -12,10 +13,11 @@ from pathlib import Path
 import re
 import threading
 
-from experiment_log import FIELDS, RunLog, Station, capture_station, LogPersistenceError
+from experiment_log import FIELDS, FORMAL_PURPOSES, PURPOSES, RunLog, Station, capture_station, LogPersistenceError
+from marker_capture import MarkerCapture
+from timed_acquisition import TimedAcquisition
 
 RUN_ID = re.compile(r'[A-Za-z0-9_-]{1,100}\Z')
-PURPOSES = ('bench_diagnostic', 'room_stationary')
 MAX_EVENTS = 500
 MAX_FILE = 8 * 1024 * 1024
 MAX_HISTORY_BYTES = 16 * 1024 * 1024
@@ -47,10 +49,13 @@ def csv_bytes(records):
 
 
 class AcquisitionManager:
-    def __init__(self, root, fetch_status, *, timeout=10, now=None, sensor_only=False):
+    def __init__(self, root, fetch_status, *, timeout=10, now=None, sensor_only=False, read_marker_dht=None,
+                 timed_station_ids=()):
         self.root = Path(root).expanduser().resolve()
         self.fetch_status, self.timeout, self.now = fetch_status, timeout, now
         self.sensor_only = sensor_only
+        self.read_marker_dht = None if sensor_only else read_marker_dht
+        self.marker_capture = None
         self.lock = threading.RLock()
         self.log, self.stations, self.worker = None, {}, None
         self.busy = self.closing = self.stopping = self.committing = False
@@ -59,6 +64,14 @@ class AcquisitionManager:
         self.last_error = None
         self.history = {}
         self._discover()  # Before HTTP starts; never repeated by a request.
+        if (not isinstance(timed_station_ids, (tuple, list)) or len(timed_station_ids) > MAX_EVENTS or
+                any(not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', key)
+                    for key in timed_station_ids) or len(set(timed_station_ids)) != len(timed_station_ids)):
+            raise AcquisitionError('invalid_timed_station_ids')
+        self.timed_station_ids = tuple(timed_station_ids)
+        self.timed_capture = (TimedAcquisition(self.root, self.timed_station_ids, self.read_marker_dht,
+                                             self._remember, now=now, timeout=timeout)
+                              if self.timed_station_ids and callable(self.read_marker_dht) else None)
 
     def _load_disk(self, directory, purpose):
         parent = self.root / purpose
@@ -126,10 +139,13 @@ class AcquisitionManager:
                 numeric(row['Humidity_%RH'], 0, 100)
             elif row['Temperature_°C'] != '' or row['Humidity_%RH'] != '':
                 raise AcquisitionError('failure_values_must_be_blank')
-            if purpose == 'room_stationary':
+            if purpose in FORMAL_PURPOSES:
                 if not manifest.get('GroupID') or not manifest.get('RoomID') or not row['StationID'].strip():
                     raise AcquisitionError('formal_identifiers_required')
-                numeric(row['X_m']); numeric(row['Y_m']); numeric(row['SensorHeight_m'], 0)
+                unassigned = purpose == 'room_moving' and row['Status'] != 'success' and all(
+                    row[key] == '' for key in ('X_m', 'Y_m', 'SensorHeight_m'))
+                if not unassigned:
+                    numeric(row['X_m']); numeric(row['Y_m']); numeric(row['SensorHeight_m'], 0)
         if manifest.get('raw_csv_sha256') and hashlib.sha256(raw).hexdigest() != manifest['raw_csv_sha256']:
             raise AcquisitionError('history_checksum_mismatch')
         return {'manifest': manifest, 'rows': rows, 'csv': raw, 'manifest_bytes': manifest_raw}
@@ -170,11 +186,17 @@ class AcquisitionManager:
     def _info(self, run_id):
         entry = self._entry(run_id)
         manifest, rows = entry['manifest'], entry['rows']
+        timing = self.timed_capture.snapshot() if self.timed_capture else {}
+        timed_open = run_id == timing.get('timed_prepared_run_id') or (
+            run_id == timing.get('timed_run_id') and timing.get('timed_running'))
         return {'run_id': run_id, 'purpose': manifest['purpose'], 'group_id': manifest.get('GroupID', ''),
                 'room_id': manifest.get('RoomID', ''), 'closed_at': manifest.get('closed_at'),
+                'association_mode': manifest.get('association_mode'), 'marker_capture': manifest.get('marker_capture'),
+                'timed_capture': copy.deepcopy(manifest.get('timed_capture')),
                 'started_at': manifest.get('started_at'), 'events': [dict(r) for r in rows[-50:]],
                 'event_count': len(rows), 'status_counts': dict(Counter(r['Status'] for r in rows)),
-                'interrupted': not manifest.get('closed_at') and not (self.log and self.log.run_id == run_id and not self.log.closed)}
+                'interrupted': not manifest.get('closed_at') and not timed_open and not (
+                    self.log and self.log.run_id == run_id and not self.log.closed)}
 
     def snapshot(self, selected=None):
         with self.lock:
@@ -185,18 +207,45 @@ class AcquisitionManager:
             for run_id in sorted(ids, reverse=True)[:100]:
                 info = self._info(run_id)
                 runs.append({key: value for key, value in info.items() if key != 'events'})
-            active = self.log.run_id if self.log and not self.log.closed else None
+            timing = (self.timed_capture.snapshot() if self.timed_capture else
+                      {'timed_ready': False, 'timed_running': False, 'timed_preparing': False,
+                       'timed_prepared_run_id': None, 'timed_run_id': None, 'timed_error': None})
+            active = self.log.run_id if self.log and not self.log.closed else (
+                timing['timed_prepared_run_id'] or (timing['timed_run_id'] if timing['timed_running'] else None))
             chosen = selected or active or (runs[0]['run_id'] if runs else None)
-            return {'enabled': True, 'active_run_id': active, 'busy': self.busy,
-                    'sensor_only': self.sensor_only,
-                    'allowed_purposes': ['bench_diagnostic'] if self.sensor_only else list(PURPOSES),
+            capture = self.marker_capture
+            purposes = (['bench_diagnostic'] if self.sensor_only else
+                        list(PURPOSES if self.read_marker_dht else PURPOSES[:-1]))
+            return {'enabled': True, 'active_run_id': active,
+                    'busy': self.busy or timing['timed_preparing'] or timing['timed_running'],
+                    'sensor_only': self.sensor_only, 'timed_enabled': self.timed_capture is not None,
+                    'timed_station_ids': list(self.timed_station_ids), **timing,
+                    'allowed_purposes': purposes,
+                    'marker_enabled': self.read_marker_dht is not None and self.timed_capture is None,
+                    'marker_running': bool(capture and capture.started and not capture.ended),
                     'operation': self.operation, 'committing': self.committing,
-                    'closing': self.closing, 'error': self.last_error, 'runs': runs,
+                    'closing': self.closing, 'error': self.last_error or timing['timed_error'], 'runs': runs,
                     'selected_run': self._info(chosen) if chosen else None,
                     'stations': list(self.stations), 'max_events': MAX_EVENTS,
                     'source': 'existing_in_process_snapshot',
                     'history_scope': 'Most recent bounded startup cache; disk files are never deleted',
-                    'limitations': 'Manual stationary association; next published outcome, not a physical trigger or autonomous position measurement'}
+                    'limitations': 'Station coordinates are supplied by the team. A scheduled time is not a detected marker or actual position. DHT publication follows the trigger while moving.'}
+
+    def observe_timing(self, event):
+        # No state lock, validation, disk work or sampler call on the driver path.
+        capture = self.timed_capture
+        if capture is not None:
+            capture.observe(event)
+
+    def timed_measurements(self, run_key):
+        capture = self.timed_capture
+        return capture.measurements(run_key) if capture else None
+
+    def observe_line(self, entry):
+        # The driving thread only processes the four bits and offers a queue item.
+        capture = self.marker_capture
+        if capture is not None:
+            capture.observe(entry)
 
     def _remember(self, log):
         # Called from worker, outside the state lock; no file I/O.
@@ -256,13 +305,23 @@ class AcquisitionManager:
             raise AcquisitionError('capture_in_progress')
         if self.log and not self.log.closed:
             raise AcquisitionError('run_already_open')
-        if set(data) - {'action', 'purpose', 'group_id', 'room_id', 'notes', 'stations'}:
+        if set(data) - {'action', 'purpose', 'group_id', 'room_id', 'notes', 'stations', 'trigger'}:
             raise AcquisitionError('unexpected_fields')
         purpose = data.get('purpose')
         if purpose not in PURPOSES:
             raise AcquisitionError('invalid_purpose')
         if self.sensor_only and purpose != 'bench_diagnostic':
             raise AcquisitionError('sensor_only_bench_required')
+        trigger = data.get('trigger', 'manual')
+        if trigger not in ('manual', 'marker', 'timed'):
+            raise AcquisitionError('invalid_capture_trigger')
+        marker_run, timed_run = trigger == 'marker', trigger == 'timed'
+        if marker_run and (not self.read_marker_dht or self.timed_capture):
+            raise AcquisitionError('marker_capture_unavailable')
+        if timed_run and not self.timed_capture:
+            raise AcquisitionError('timed_capture_unavailable')
+        if (purpose == 'room_moving' and not (marker_run or timed_run)) or (purpose == 'room_stationary' and (marker_run or timed_run)):
+            raise AcquisitionError('capture_trigger_purpose_mismatch')
         group, room = text(data.get('group_id', ''), 'group_id', 80), text(data.get('room_id', ''), 'room_id', 80)
         notes, stations = text(data.get('notes', ''), 'notes', 2000), {}
         supplied = data.get('stations', [])
@@ -286,26 +345,64 @@ class AcquisitionManager:
                 station.validate(formal=True)
                 stations[key] = station
 
+        if timed_run:
+            if purpose == 'bench_diagnostic':
+                stations = {key: Station(key, notes=notes) for key in self.timed_station_ids}
+            elif set(stations) != set(self.timed_station_ids):
+                raise AcquisitionError('timed_station_ids_must_match_route')
+            try:
+                self.timed_capture.prepare({'purpose': purpose, 'group_id': group, 'room_id': room,
+                                            'notes': notes, 'stations': stations})
+            except ValueError as exc:
+                raise AcquisitionError(str(exc)) from exc
+            return
+
+        capture = MarkerCapture(self.now) if marker_run else None
+
         def create():
-            parent = self.root / purpose
-            if parent.is_symlink():
-                raise AcquisitionError('invalid_output_directory')
-            metadata = {'source': 'existing MonitorService snapshot; no extra hardware reader',
-                        'source_sha256': {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
-                                          for name in ('acquisition.py', 'experiment_log.py', 'server.py', 'hardware_worker.py', 'motor_control.py')},
-                        'notes': notes, 'stations': [s.__dict__ for s in stations.values()]}
-            log = RunLog(parent, purpose=purpose, group_id=group, room_id=room, metadata=metadata,
-                         now=self.now, transport='in_process_snapshot',
-                         motion_policy='sensor_only' if self.sensor_only else 'zero_command')
-            with self.lock:
-                self.log, self.stations = log, stations
-        self._launch('start', create)
+            try:
+                parent = self.root / purpose
+                if parent.is_symlink():
+                    raise AcquisitionError('invalid_output_directory')
+                sources = ['acquisition.py', 'experiment_log.py', 'server.py', 'hardware_worker.py', 'motor_control.py']
+                if capture:
+                    sources.extend(('marker_capture.py', 'track_imu_follower.py'))
+                metadata = {'source': 'existing sensor snapshots; no extra hardware reader',
+                            'source_sha256': {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
+                                              for name in sources},
+                            'notes': notes, 'stations': [s.__dict__ for s in stations.values()]}
+                log = RunLog(parent, purpose=purpose, group_id=group, room_id=room, metadata=metadata,
+                             now=self.now, transport='in_process_snapshot',
+                             association_mode='automatic_marker' if marker_run else 'manual_stationary',
+                             motion_policy='marker_moving' if marker_run else
+                             'sensor_only' if self.sensor_only else 'zero_command')
+                with self.lock:
+                    self.log, self.stations = log, stations
+                    if capture:
+                        self.operation = 'marker'
+                if capture:
+                    capture.run(log, tuple(stations.values()), self.read_marker_dht, self.cancel_event,
+                                timeout=self.timeout, limit=MAX_EVENTS)
+            finally:
+                if capture:
+                    with self.lock:
+                        self.marker_capture = None
+
+        # Observe the next Start even if the disk worker is still making the run.
+        self.marker_capture = capture
+        try:
+            self._launch('start', create)
+        except AcquisitionError:
+            self.marker_capture = None
+            raise
 
     def _capture(self, data):
         if set(data) != {'action', 'station_id'}:
             raise AcquisitionError('invalid_capture_request')
         if not self.log or self.log.closed:
             raise AcquisitionError('no_open_run')
+        if self.log.association_mode == 'automatic_marker':
+            raise AcquisitionError('automatic_marker_run')
         if self.busy or self.closing:
             raise AcquisitionError('capture_in_progress')
         if len(self.log.records) >= MAX_EVENTS:
@@ -354,7 +451,16 @@ class AcquisitionManager:
             elif action in ('cancel', 'close_run'):
                 if set(data) != {'action'}:
                     raise AcquisitionError('unexpected_fields')
-                if self.busy:
+                if action == 'cancel' and self.marker_capture is not None:
+                    raise AcquisitionError('automatic_marker_run')
+                timing = self.timed_capture.snapshot() if self.timed_capture else {}
+                timed_open = timing.get('timed_running') or timing.get('timed_preparing') or timing.get('timed_prepared_run_id')
+                manual_open = self.log and not self.log.closed
+                if timed_open and not manual_open:
+                    if action == 'cancel':
+                        raise AcquisitionError('automatic_timed_run')
+                    self.timed_capture.cancel()
+                elif self.busy:
                     if action == 'cancel' and (self.committing or self.closing):
                         raise AcquisitionError('result_committing')
                     self.closing = action == 'close_run' or self.closing
@@ -386,6 +492,8 @@ class AcquisitionManager:
             self.stopping = self.closing = True
             self.cancel_event.set()
             worker = self.worker
+        if self.timed_capture:
+            self.timed_capture.close()  # Never join while holding manager lock used by remember().
         if worker:
             worker.join(timeout=2)
         with self.lock:

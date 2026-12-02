@@ -1,0 +1,29 @@
+/* Match the existing camera's breakpoint dimensions; only the media wrapper/map are scoped here. */
+.vehicle-media{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:24px;margin-top:34px;min-width:0}
+.vehicle-column .vehicle-media>.camera-panel{flex-shrink:0;min-width:0;margin:0}
+.vehicle-media .route-stage{position:relative;background:#0a0a0a}
+.route-stage>svg{display:block;width:100%;height:100%;padding:12px;stroke-linecap:round;stroke-linejoin:round}
+.route-stage .route-leg{stroke:#55595e;stroke-width:14;fill:none}
+.route-stage .route-leg.is-current{stroke:#eeeff0;stroke-width:24}
+.route-stage .route-branch{stroke:#686c71;stroke-width:9;stroke-dasharray:20 18;fill:none}
+.route-stage .route-station{stroke:#92969c;stroke-width:8;fill:none}
+.route-stage .route-station.is-recent{stroke:#c4c6ca;stroke-width:12}
+.route-stage .route-station.is-measured{stroke:#fff;stroke-width:20}
+.route-stage .route-station.is-failed{stroke:#73767c;stroke-dasharray:12 12}
+.route-point{cursor:pointer}.route-point:focus{outline:none}.route-point:focus .route-station{stroke:#fff;stroke-width:22}
+.route-stage .route-hit{fill:transparent;stroke:none;pointer-events:all}
+.route-measurements,.route-point-detail{font-size:11px;line-height:1.7;color:#c5c7cb;margin-top:5px;overflow-wrap:anywhere}
+.route-point-detail{color:#999da4;min-height:38px}
+.route-stage .route-turn{stroke:transparent;fill:none;stroke-width:16}
+.route-stage .route-turn.is-current{stroke:#f1f2f3;fill:#242629}
+.route-stage .route-endpoint{stroke:#afb2b7;stroke-width:9;fill:#101112}
+.route-stage .route-label{stroke:none;fill:#a1a5aa;font-size:64px;font-family:inherit}
+.route-stage .route-current-label{stroke:none;fill:#f0f0f0;font-size:66px;font-family:inherit}
+.route-stage .route-empty{position:absolute;bottom:8px;left:8px;right:8px;text-align:center;font-size:10px;color:#9a9da2;background:#0a0a0ae6;padding:5px;border-radius:4px}
+.vehicle-media .route-footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;min-height:34px}
+.vehicle-media .route-footer>span:first-child{display:block;margin:0}
+.route-reference{font-size:10px;line-height:1.6;color:#7e838a;margin-top:2px;overflow-wrap:anywhere}
+@media(min-width:1450px){.vehicle-media{margin-top:15px}}
+@media(max-width:1100px){.vehicle-media{margin-top:30px}}
+@media(max-width:760px){.vehicle-media{margin-top:28px}}
+@media(max-width:580px){.vehicle-media{margin-top:16px}}

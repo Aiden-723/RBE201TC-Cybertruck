@@ -28,8 +28,12 @@ STATIC_FILES['/acquisition.js'] = ('acquisition.js', 'text/javascript')
 STATIC_FILES['/acquisition.css'] = ('acquisition.css', 'text/css')
 STATIC_FILES['/trials.js'] = ('trials.js', 'text/javascript')
 STATIC_FILES['/trials.css'] = ('trials.css', 'text/css')
+STATIC_FILES['/route-map.js'] = ('route-map.js', 'text/javascript')
+STATIC_FILES['/route-map.css'] = ('route-map.css', 'text/css')
+STATIC_FILES['/route-layout.json'] = ('route-layout.json', 'application/json')
 
 from line_trials import LineTrials
+from route_progress import RouteProgress
 from basic_line_follower import DEFAULT_CHANNEL_PERMUTATION
 from collectors import LinuxCollector
 from service import MonitorService, Telemetry
@@ -302,6 +306,18 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(401, {'code': 'unauthorized'})
             return
         path = urlsplit(self.path).path
+        if path == '/api/v1/route-progress':
+            if not self.local_control_host():
+                self.reply(403, {'code': 'control_origin_rejected'})
+                return
+            progress = self.server.route_progress
+            state = (progress.snapshot(self.server.driving_mode.mode)
+                     if progress is not None else RouteProgress.unavailable())
+            manager = self.server.acquisition
+            state['timed_measurements'] = (manager.timed_measurements(state['run_key'])
+                                          if manager is not None and state['run_key'] else None)
+            self.reply(200, state)
+            return
         if path == '/api/v1/experiments' or path.startswith('/api/v1/experiments/'):
             self.acquisition_get(path)
             return
@@ -339,6 +355,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(403, {'code': 'control_origin_rejected'})
                 return
             state = self.server.driving_mode.snapshot()
+            if self.server.acquisition and self.server.acquisition.read_marker_dht is not None:
+                state['autonomy']['station_detection'] = True
             self.reply(200, {**state, 'control_key': self.server.control_key})
             return
         if path == '/api/v1/camera/frame':
@@ -414,6 +432,9 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
         elif imu is not None:
             follower = ImuLineFollower(motor, line_source, imu, route_config or {})
     server.driving_mode = DrivingMode(motor, line_source=line_source, follower=follower, imu=imu)
+    server.route_progress = (RouteProgress.load(FRONTEND / 'route-layout.json', follower.turns,
+                                               final_sharp_right=follower.final_sharp_right)
+                             if isinstance(follower, TrackImuFollower) else None)
     if trial_dir is not None:
         configuration = {'motion_feedback': 'unverified', 'route': route_config, 'imu_route': route_config if imu else None, 'source_sha256': {
             name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
@@ -422,8 +443,6 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
             'driver_boot_diagnostics': dict(getattr(motor, 'serial_diagnostics', {})),
             'startup_boost_speed': 200, 'startup_boost_seconds': .2}
         server.trials = LineTrials(trial_dir, configuration)
-        if server.driving_mode.follower is not None:
-            server.driving_mode.follower.event_sink = server.trials.observe
     if acquisition_dir is not None:
         def observed_status(timeout):
             state = server.service.get('status')
@@ -432,12 +451,39 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
             else:
                 state['control'] = {'enabled': False, 'armed': False, 'state': 'disabled'}
             return state
+        read_marker_dht = ((lambda: server.service.sensors.one('dht11'))
+                           if isinstance(follower, TrackImuFollower) else None)
         try:
             server.acquisition = AcquisitionManager(acquisition_dir, observed_status,
-                                                    sensor_only=server.motor is None)
+                                                    sensor_only=server.motor is None,
+                                                    read_marker_dht=read_marker_dht,
+                                                    timed_station_ids=(server.route_progress.station_ids
+                                                                       if server.route_progress else ()))
         except Exception:
             server.server_close()
             raise
+    if server.driving_mode.follower is not None and (server.trials or server.acquisition or server.route_progress):
+        def observe_line(entry):
+            if server.trials:
+                server.trials.observe(entry)
+            manager = server.acquisition
+            progress = server.route_progress
+            if progress:
+                try:
+                    events = progress.observe(entry)
+                except Exception:
+                    # An observation failure ends only the sampling run, not driving.
+                    events = progress.disable_run()
+                if manager:
+                    try:
+                        for event in events:
+                            manager.observe_timing(event)  # Queue only; no disk or hardware here.
+                    except Exception:
+                        progress.disable_run()
+            elif manager:
+                manager.observe_line(entry)  # Historical/other-layout mode only.
+
+        server.driving_mode.follower.event_sink = observe_line
     return server
 
 

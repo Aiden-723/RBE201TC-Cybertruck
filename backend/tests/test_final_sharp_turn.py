@@ -42,7 +42,7 @@ class FinalSharpTurnTests(unittest.TestCase):
         yaw = (self.entry_yaw - right_angle + 180) % 360 - 180
         self.imu.accept((0, 0, yaw))
         self.seq += 1
-        self.follower.heartbeat(self.owner, self.seq, speed=600)
+        self.follower.heartbeat(self.owner, self.seq, speed=650)
         return self.follower.tick()
 
     def begin_final_turn(self):
@@ -50,7 +50,7 @@ class FinalSharpTurnTests(unittest.TestCase):
         self.assertEqual(self.follower.turns[-1], 'right')
         for pattern in ((0, 0, 0, 0), RIGHT_BRANCH):
             self.assertFalse(self.tick(pattern)['next_turn_ready'])
-            self.assertEqual(self.motor.snapshot()['outputs'], [600] * 4)
+            self.assertEqual(self.motor.snapshot()['outputs'], [650] * 4)
         self.assertFalse(self.tick(CENTER)['next_turn_ready'])
         self.assertTrue(self.tick(CENTER)['next_turn_ready'])
         for count in (1, 2):
@@ -60,7 +60,7 @@ class FinalSharpTurnTests(unittest.TestCase):
         state = self.tick(WHITE)
         self.assertEqual(state['reason'], 'route_turn_right')
         self.assertEqual(state['turn_entry_heading_deg'], 0)
-        self.assertEqual(self.motor.snapshot()['outputs'], [600, 600, -600, -600])
+        self.assertEqual(self.motor.snapshot()['outputs'], [650, 650, -650, -650])
 
     def test_sharp_turn_accepts_line_at_120_across_imu_wrap(self):
         self.begin_final_turn()
@@ -73,7 +73,7 @@ class FinalSharpTurnTests(unittest.TestCase):
         state = self.tick(CENTER, right_angle=120)
         self.assertEqual(state['turn_index'], 15)
         self.assertEqual(state['phase'], 'follow')
-        self.assertEqual(self.motor.snapshot()['outputs'], [600] * 4)
+        self.assertEqual(self.motor.snapshot()['outputs'], [650] * 4)
 
     def test_sharp_turn_stops_at_180_if_exit_line_is_missing(self):
         self.begin_final_turn()
