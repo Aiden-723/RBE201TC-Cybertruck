@@ -46,6 +46,30 @@ classdef TestTimedFixture < matlab.unittest.TestCase
             end
         end
 
+        function freshlyGeneratedScenariosUseTheSameImporter(testCase)
+            % Exercise both halves from a new report, rather than only the checked-in CSVs.
+            root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+            replay = testCase.Replay + "_regenerated";
+            if ispc, python = "python"; else, python = "python3"; end
+            args = java.util.ArrayList();
+            for arg = [python, "-I", "-B", fullfile(string(root), "tools", ...
+                    "replay_timed_acquisition.py"), "--output", replay]
+                args.add(java.lang.String(char(arg)));
+            end
+            builder = java.lang.ProcessBuilder(args);
+            builder.redirectErrorStream(true);
+            child = builder.start();
+            scanner = java.util.Scanner(child.getInputStream(), 'UTF-8');
+            cleanup = onCleanup(@() scanner.close()); %#ok<NASGU>
+            scanner.useDelimiter('\A');
+            text = '';
+            if scanner.hasNext(), text = char(scanner.next()); end
+            testCase.assertEqual(double(child.waitFor()), 0, text);
+            result = run_timed_fixture_validation(replay, testCase.Output);
+            testCase.verifyEqual([result.normal.accepted result.normal.excluded], [34 0]);
+            testCase.verifyEqual([result.interrupted.accepted result.interrupted.excluded], [2 2]);
+        end
+
         function invalidReportRejectedBeforePlotting(testCase, reportFault)
             r = testCase.Report;
             e = r.interrupted;

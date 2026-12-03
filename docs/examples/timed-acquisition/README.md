@@ -46,13 +46,23 @@ repository root. This uses a local Chrome/Chromium installation; the shared
 frame fits both the entire dotted route and all planned stations at equal X/Y
 scale. These previews are separate from the MATLAB map exports.
 
-To run the MATLAB checks against the committed examples, start MATLAB in
-the repository root and run:
+To exercise the generated normal and interrupted runs in the same MATLAB
+importer used by the tests, start MATLAB in the repository root and run:
 
 ```matlab
 addpath("matlab");
-run_timed_fixture_validation("docs/examples/timed-acquisition", "software-maps");
+run_timed_fixture_validation("software-fixture", "software-maps");
 ```
 
+Alternatively, use `"docs/examples/timed-acquisition"` in place of
+`"software-fixture"` to validate the committed examples. Use a new output
+directory each time. Expect 34 accepted/0 excluded from `normal` and
+2 accepted/2 excluded from `interrupted`; S02 and S08 stay timeout and
+cancellation. Both scenarios produce two PNGs and the accepted/excluded tables.
+`shutdown` is verified by Python and is not a plotting input. The formal
+`room_moving` mode must reject these labeled fixtures.
+
+The committed examples passed the [MATLAB R2026b Update 2 offline run for PR
+#13](https://github.com/Aiden-723/RBE201TC-Cybertruck/actions/runs/47004474010/job/143905731601).
 Neither software replay nor the preview images verify surveyed room coordinates,
 vehicle position at publication, or physical sensor performance.

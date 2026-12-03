@@ -53,10 +53,10 @@ test('timed records are kept after stop only for the matching run; blank failure
   const base=progress({state:'stopped',run_key:'r1',timed_measurements:m});
   const view=timedRouteMeasurements(layout,base);assert.equal(view.recorded,2);assert.equal(view.successful,1);
   assert.match(timedPointText(view.points[0]),/22\.5 °C \/ 47\.0 %RH/);
-  assert.match(timedPointText(view.points[0]),/采样时间 2026-12-02T10:00:04.250/);
+  assert.match(timedPointText(view.points[0]),/DHT11 发布时间 2026-12-02T10:00:04.250/);
   assert.match(timedPointText(view.points[1]),/超时 · — °C \/ — %RH/);
-  assert.doesNotMatch(timedPointText(view.points[1]),/采样时间/);
-  assert.match(timedRunText(layout,view,'stale'),/RunID csv-id · 计划 34 · 已记录 2 · 有效 1 · 未记录 32 · 最后一次收到的记录/);
+  assert.doesNotMatch(timedPointText(view.points[1]),/发布时间/);
+  assert.match(timedRunText(layout,view,'stale'),/最后一次收到的记录 · RunID csv-id · 计划 34 · 已记录 2 · 有效 1 · 未记录 32/);
   assert.doesNotMatch(timedRunText(layout,view,'following'),/最后一次/);
   assert.equal(timedRouteMeasurements(layout,{...base,run_key:'r2'}),null);
   assert.equal(timedRouteMeasurements(layout,{...base,layout_id:'old'}),null);
