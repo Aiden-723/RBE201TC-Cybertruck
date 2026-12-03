@@ -1,4 +1,21 @@
-# MATLAB 房间温湿度地图（尚待真实 MATLAB 执行及正式数据）
+# MATLAB 房间温湿度地图
+
+## 正式定时采集：使用位置核验报告出图
+
+每趟从同一份封存记录出发，组内保留三个相邻文件：原始 `temperature_points_<RunID>.csv`、原始 `run_manifest.json`、按[发布时间位置核验说明](../docs/TIMED_POSITION_REVIEW.md)生成的 `position-review.json`。不要修改 CSV 坐标，也不要把模拟预览当作测量。正式定时模式需要 MATLAB 能从 PATH 启动 Python 3.10+（Windows 为 `python`，其他平台为 `python3`；仅用标准库）。
+
+```matlab
+addpath('matlab');
+result = map_room("实测数据/本趟RunID", "新的输出目录", "room_moving");
+```
+
+`room_moving` 按清单区分横线和定时采集。定时输入会重算 #3 的位置报告，核对原始文件哈希、运行、布局、校准、站点、读数和时间；报告中的 `within_tolerance` 文字本身不能让测点通过。没有报告、用错报告或原件不配对时，该趟不能进入图中；同一趟里只有部分站没通过时，其余合格站仍可出图。没有任何有效点时仅写排除表，报 `RBE:NoValidRoomData`，不画图。未记录的计划站没有原始 CSV 行，完整缺站列表应看位置报告，不在排除表里补造事件。
+
+- `accepted_events.csv` 中 `X_m/Y_m` 是原测绘站点，`ObservedX_m/ObservedY_m` 才是 DHT11 **发布**时的观测坐标；同时保留误差、证据编号、对时偏差和发布延迟。它不代表探头内部采样瞬间的位置。
+- `station_summary.csv`、`temperature.png`、`humidity.png` 使用观测坐标，各趟按站等权；定时结果的 `PositionSource` 为 `observed_at_publication`。少于三个非共线点不插值，阴影不代表覆盖整个房间。不同校准、定时与横线结果不能混合统计。
+- `excluded_rows.csv` 保留超时、取消和 `timed_position_outside_tolerance`、`timed_position_missing_observation`、`timed_position_time_mismatch` 等排除原因。原始素材由组员核查，软件不鉴定视频或给出物理精度保证。
+
+验证入口是 `addpath('matlab'); run_offline_tests()`。PR #12 已验证旧版离线与模拟导入；本分支新增正式结构回归 `TestTimedRoom`，只在临时目录内生成测试数据。实车验收仍需 #10 的现场 CSV、清单和可复核观测。下文带日期的旧测试计数仅是历史记录。
 
 ## 自主巡线的横线采集数据
 

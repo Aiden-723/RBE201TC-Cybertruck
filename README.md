@@ -14,6 +14,7 @@ RDK X5 四轮差速小车项目：中文单页控制台、键盘遥控、相机�
 |---|---|
 | 了解当前进度和待解决问题 | [当前状态](docs/CURRENT_STATUS.md) |
 | 核对课程要求和交付证据 | [课程验收清单](docs/COURSE_ACCEPTANCE.md) |
+| 准备定时测点实车验收和正式出图 | [版本预检与位置核验](docs/TIMED_POSITION_REVIEW.md) · [MATLAB 出图](matlab/README.md) |
 | 在电脑上打开界面、运行测试 | [快速开始](docs/QUICKSTART.md) |
 | 了解代码分类与调用关系 | [代码地图](docs/ARCHITECTURE.md) |
 | 核对设备、探头顺序和电机协议 | [硬件说明](docs/HARDWARE.md) |
