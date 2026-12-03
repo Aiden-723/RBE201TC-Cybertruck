@@ -6,6 +6,8 @@ classdef TestTimedRoom < matlab.unittest.TestCase
     end
 
     properties (TestParameter)
+        pointsCase = {'floorplanPoints','floorplanCollinear'};
+        surveyFault = {'floorplanMismatch','floorplanPreflight'};
         fault = {'rawBytes','manifestBytes','otherCalibration','falseStatus','wrongError','missingReview'};
     end
 
@@ -64,6 +66,104 @@ classdef TestTimedRoom < matlab.unittest.TestCase
                 "timed_position_missing_observation"; "timed_position_outside_tolerance"; "timed_position_time_mismatch"]);
         end
 
+        function surveyedPairSharesClippedMeshAndAudit(testCase)
+            csv = testCase.prepare('floorplan');
+            source = testCase.floorplan();
+            before = fileread(source);
+            result = map_room(csv, testCase.Output, "room_moving", source);
+            testCase.verifyEqual(fileread(source), before);
+            testCase.verifyTrue(result.interpolation_used);
+            audit = jsondecode(fileread(fullfile(testCase.Output, 'coverage.json')));
+            testCase.verifyEqual(string(audit.metric), "geometric_interpolation_support_not_measured_area");
+            testCase.verifyEqual(string(audit.interpolation_mode), "clipped_piecewise_linear");
+            testCase.verifyEqual([audit.room_area_m2 audit.reachable_area_m2 audit.unreachable_room_area_m2], [80 42 38]);
+            testCase.verifyEqual([audit.interpolation_support_m2 audit.reachable_without_support_m2], [20 22], 'AbsTol',1e-10);
+            testCase.verifyEqual(audit.support_percent_of_reachable, 100*20/42, 'AbsTol',1e-10);
+            testCase.verifyEqual([audit.accepted_station_count audit.no_accepted_station_count], [4 30]);
+            testCase.verifyEqual(audit.max_accepted_position_error_m, .05, 'AbsTol',1e-12);
+            survey = testCase.readOutput('floorplan_stations.csv');
+            testCase.verifyEqual(survey.MapStatus(1:7), ["no_verified_event";"no_accepted_point";"accepted"; ...
+                "accepted";"accepted";"no_accepted_point";"accepted"]);
+            testCase.verifyTrue(isnan(survey.ObservedMeanX_m(1)));
+            testCase.verifyEqual([survey.SurveyY_m(5) survey.ObservedMeanY_m(5)], [4.95 5], 'AbsTol',1e-12);
+            expectedXY = [1 1;7 1;7 5;1 5];
+            expectedRoute = [1 5;1 1;7 1;7 5];
+            for metric = ["temperature","humidity"]
+                image = imread(fullfile(testCase.Output, metric + ".png"));
+                testCase.verifyGreaterThan(nnz(any(image ~= image(1,1,:), 3)), 100);
+                fig = openfig(fullfile(testCase.Output, metric + ".fig"), 'invisible');
+                cleanup = onCleanup(@() close(fig));
+                layer = findobj(fig, 'Tag','InterpolationSupport');
+                testCase.assertNumElements(layer, 1);
+                verts = layer.Vertices;
+                if metric == "temperature"
+                    firstVertices = verts;
+                    firstFaces = layer.Faces;
+                    expectedColor = 20 + .5*verts(:,1) + .25*verts(:,2);
+                    [points,~,row] = unique(verts(:,1:2),'rows');
+                    faces = reshape(row(layer.Faces), size(layer.Faces));
+                    tri = triangulation(faces, points);
+                    where = pointLocation(tri,[4 4; .5 1.5; 2 2]);
+                    testCase.verifyTrue(all(isnan(where(1:2))), 'Notch and outside hull must be blank');
+                    testCase.verifyTrue(isfinite(where(3)), 'Interior of valid support must be shaded');
+                else
+                    testCase.verifyEqual(verts, firstVertices);
+                    testCase.verifyEqual(layer.Faces, firstFaces);
+                    expectedColor = 40 + verts(:,1) + 2*verts(:,2);
+                end
+                testCase.verifyEqual(layer.FaceVertexCData, expectedColor, 'AbsTol',1e-10);
+                accepted = findobj(fig, 'Tag','AcceptedStations');
+                testCase.verifyEqual([accepted.XData(:) accepted.YData(:)], expectedXY, 'AbsTol',1e-12);
+                route = findobj(fig, 'Tag','SurveyedRoute');
+                testCase.verifyEqual([route.XData(:) route.YData(:)], expectedRoute);
+                missing = findobj(fig, 'Tag','MissingStations');
+                testCase.verifyNumElements(missing.XData, 30);
+                ax = ancestor(accepted, 'axes');
+                testCase.verifyEqual(string(ax.XLabel.String), "X / m");
+                testCase.verifyEqual(string(ax.YLabel.String), "Y / m");
+                clear cleanup
+            end
+        end
+
+        function surveyedPairCanBePointsOnlyWithoutRoute(testCase, pointsCase)
+            csv = testCase.prepare(pointsCase);
+            result = map_room(csv, testCase.Output, "room_moving", testCase.floorplan());
+            testCase.verifyFalse(result.interpolation_used);
+            testCase.verifyEqual(result.coverage.accepted_station_count, 2 + strcmp(pointsCase, 'floorplanCollinear'));
+            testCase.verifyEqual(result.coverage.interpolation_mode, "points_only");
+            testCase.verifyEqual(result.coverage.interpolation_support_m2, 0);
+            testCase.verifyEqual(result.coverage.reachable_without_support_m2, 42);
+            for metric = ["temperature","humidity"]
+                fig = openfig(fullfile(testCase.Output, metric + ".fig"), 'invisible');
+                cleanup = onCleanup(@() close(fig));
+                testCase.verifyEmpty(findobj(fig, 'Tag','InterpolationSupport'));
+                testCase.verifyEmpty(findobj(fig, 'Tag','SurveyedRoute'));
+                testCase.verifyNumElements(findobj(fig, 'Tag','SurveyedWalls'), 1);
+                clear cleanup
+            end
+        end
+
+        function surveyMustBeOriginalAndMatchSealedCalibration(testCase, surveyFault)
+            csv = testCase.prepare(surveyFault);
+            testCase.verifyError(@() map_room(csv, testCase.Output, "room_moving", testCase.floorplan()), ...
+                'RBE:FloorplanInput');
+            testCase.verifyEmpty(dir(fullfile(testCase.Output, '*.png')));
+        end
+
+        function outsideObservedPointIsNotClipped(testCase)
+            csv = testCase.prepare('floorplanOutside');
+            testCase.verifyError(@() map_room(csv, testCase.Output, "room_moving", testCase.floorplan()), ...
+                'RBE:FloorplanPosition');
+            testCase.verifyEmpty(dir(fullfile(testCase.Output, '*.png')));
+        end
+
+        function surveyArgumentRejectsFixtureMode(testCase)
+            csv = testCase.prepare('repoReplay');
+            testCase.verifyError(@() map_room(csv, testCase.Output, "timed_fixture", testCase.floorplan()), ...
+                'RBE:FloorplanMode');
+            testCase.verifyFalse(isfolder(testCase.Output));
+        end
+
         function invalidEvidenceRejectsEvenOtherwiseGoodStations(testCase, fault)
             csv = testCase.prepare(fault);
             testCase.verifyNoFormalMap(csv);
@@ -93,6 +193,10 @@ classdef TestTimedRoom < matlab.unittest.TestCase
             raw = dir(fullfile(source, '**', 'temperature_points_*.csv'));
             testCase.assertNumElements(raw, 1, 'Expected one isolated raw run');
             csv = fullfile(raw.folder, raw.name);
+        end
+
+        function path = floorplan(testCase)
+            path = fullfile(testCase.Temp, 'SYNTHETIC_UNIT_TEST_ONLY', 'room survey & test.json');
         end
 
         function rows = readOutput(testCase, name)
