@@ -42,8 +42,17 @@ classdef TestTimedRoom < matlab.unittest.TestCase
             testCase.verifyEqual(summary.Temperature_mean_C, [23;27]);
             testCase.verifyEqual(summary.RH_mean_pct, [43;47]);
             testCase.verifyEqual(summary.N_events, [1;1]);
-            for name = ["temperature.png","humidity.png"]
-                testCase.verifyTrue(isfile(fullfile(testCase.Output, name)));
+            testCase.verifyEqual(summary.PositionSource, repmat("observed_at_publication", 2, 1));
+            testCase.verifyFalse(result.interpolation_used);
+            for metric = ["temperature","humidity"]
+                image = imread(fullfile(testCase.Output, metric + ".png"));
+                testCase.verifyGreaterThan(nnz(any(image ~= image(1,1,:), 3)), 100);
+                fig = openfig(fullfile(testCase.Output, metric + ".fig"), 'invisible');
+                cleanup = onCleanup(@() close(fig));
+                points = findobj(fig, 'Type','scatter');
+                testCase.assertNumElements(points, 1);
+                testCase.verifyEqual([points.XData(:) points.YData(:)], observed, 'AbsTol',1e-12);
+                clear cleanup
             end
 
             % S02 timed out; S04 lacks a frame reference; S05 is too far away;
@@ -51,6 +60,8 @@ classdef TestTimedRoom < matlab.unittest.TestCase
             excluded = testCase.readOutput('excluded_rows.csv');
             testCase.verifyEqual(excluded.StationID, ["S02";"S04";"S05";"S06"]);
             testCase.verifyEqual(excluded.Status, ["timeout";"success";"success";"success"]);
+            testCase.verifyEqual(excluded.Exclusion_reason, ["non_success_event"; ...
+                "timed_position_missing_observation"; "timed_position_outside_tolerance"; "timed_position_time_mismatch"]);
         end
 
         function invalidEvidenceRejectsEvenOtherwiseGoodStations(testCase, fault)
