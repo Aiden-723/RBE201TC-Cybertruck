@@ -6,12 +6,22 @@ on:
       - 'matlab/**'
       - 'docs/examples/timed-acquisition/**'
       - 'frontend/route-layout.json'
+      - 'tools/review_timed_positions.py'
+      - 'tools/timed_station_calibration.py'
+      - 'tools/check_data.py'
+      - 'backend/station_calibration.py'
+      - 'backend/experiment_log.py'
   pull_request:
     paths:
       - '.github/workflows/matlab-tests.yml'
       - 'matlab/**'
       - 'docs/examples/timed-acquisition/**'
       - 'frontend/route-layout.json'
+      - 'tools/review_timed_positions.py'
+      - 'tools/timed_station_calibration.py'
+      - 'tools/check_data.py'
+      - 'backend/station_calibration.py'
+      - 'backend/experiment_log.py'
   workflow_dispatch:
 permissions:
   contents: read

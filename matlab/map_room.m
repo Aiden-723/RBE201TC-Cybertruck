@@ -1,5 +1,5 @@
 function result = map_room(csvFiles, outputDirectory, runPurpose)
-%MAP_ROOM Map stationary or moving marker runs, or explicit timed test fixtures.
+%MAP_ROOM Map stationary, marker or position-reviewed timed runs, or explicit fixtures.
 % MATLAB R2020b+. csvFiles: string array of raw CSVs or a raw-run directory.
 % Output directory must not already exist. Raw inputs are never modified.
 % Bench diagnostics, failures and invalid rows are saved as exclusions.
@@ -47,6 +47,7 @@ if fixture
 end
 allRows = table();
 movingReasons = strings(0,1);
+positions = table();
 for k = 1:numel(files)
     options = detectImportOptions(files(k), 'VariableNamingRule','preserve','Delimiter',',');
     if ~all(ismember(required, string(options.VariableNames)))
@@ -63,15 +64,21 @@ for k = 1:numel(files)
         raw.(field)(ismissing(raw.(field))) = "";
     end
     if moving
-        [matched, rejected] = moving_plan_status(files(k), raw, layout);
-        raw.Marker_plan_matched = repmat(matched && ~fixture, height(raw), 1);
-        movingReasons = [movingReasons; repmat(rejected, height(raw), 1)]; %#ok<AGROW>
+        [raw.Marker_plan_matched, rejected, position] = moving_plan_status(files(k), raw, layout);
+        movingReasons = [movingReasons; rejected]; %#ok<AGROW>
+        if ~fixture
+            positions = [positions; position]; %#ok<AGROW>
+        end
     end
     raw.SourceFile = repmat(files(k), height(raw), 1);
     allRows = [allRows; raw]; %#ok<AGROW>
 end
 if isempty(allRows)
     error('RBE:NoEvents', 'Input files contain no events.');
+end
+hasTimed = moving && ~fixture && any(positions.AssociationMode == "automatic_timed");
+if hasTimed
+    allRows = [allRows positions];
 end
 % Validate decimal integer text before binary64 conversion can erase fractions.
 pointNumbers = parse_event_numbers(allRows.("Detection point"));
@@ -138,6 +145,11 @@ D.Temperature_C = t(valid); D.RH_pct = rh(valid); D.Delay_s = delay(valid);
 if numel(unique(D.GroupID)) ~= 1 || numel(unique(D.RoomID)) ~= 1
     error('RBE:MixedRooms', 'Analyze one GroupID/RoomID at a time.');
 end
+timedMap = hasTimed && any(D.AssociationMode == "automatic_timed");
+if timedMap && (any(D.AssociationMode ~= "automatic_timed") || numel(unique(D.CalibrationID)) ~= 1 || ...
+        numel(unique(D.CalibrationSHA256)) ~= 1 || numel(unique(D.LayoutID)) ~= 1)
+    error('RBE:MixedCalibration', 'Analyze timed data with one surveyed calibration; keep marker runs separate.');
+end
 if exceeds_location_tolerance(D.SensorHeight_m)
     error('RBE:MixedHeights', 'Sensor heights differ by more than 1 mm; analyze each measured plane separately.');
 end
@@ -154,7 +166,11 @@ n = max(g);
 rx = zeros(n,1); ry = rx; rheight = rx; rt = rx; rrh = rx; rn = rx; rd = rx;
 for k = 1:n
     rows = D(g==k, :);
-    rx(k) = mean(rows.X_m); ry(k) = mean(rows.Y_m);
+    if timedMap
+        rx(k) = mean(rows.ObservedX_m); ry(k) = mean(rows.ObservedY_m);
+    else
+        rx(k) = mean(rows.X_m); ry(k) = mean(rows.Y_m);
+    end
     rheight(k) = mean(rows.SensorHeight_m);
     rt(k) = mean(rows.Temperature_C); rrh(k) = mean(rows.RH_pct);
     rn(k) = height(rows); rd(k) = mean(rows.Delay_s);
@@ -183,6 +199,12 @@ end
 % Keep the input schema internal to the shared plotter. No schematic coordinate
 % is exported under a metric name, including the tables returned in analysis.mat.
 plotSummary = summary;
+plotPurpose = runPurpose;
+if timedMap
+    plotPurpose = "timed_field";
+    runMeans.PositionSource = repmat("observed_at_publication", height(runMeans), 1);
+    summary.PositionSource = repmat("observed_at_publication", height(summary), 1);
+end
 if fixture
     D = label_fixture_table(D);
     runMeans = label_fixture_table(runMeans);
@@ -192,8 +214,8 @@ writetable(D, fullfile(outputDirectory, 'accepted_events.csv'));
 writetable(runMeans, fullfile(outputDirectory, 'run_station_means.csv'));
 writetable(summary, fullfile(outputDirectory, 'station_summary.csv'));
 canInterpolate = ns>=3 && rank([sx-mean(sx), sy-mean(sy)])==2;
-plot_field(plotSummary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, runPurpose, layout);
-plot_field(plotSummary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, runPurpose, layout);
+plot_field(plotSummary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, plotPurpose, layout);
+plot_field(plotSummary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, plotPurpose, layout);
 result = struct('summary',summary,'run_station_means',runMeans, ...
     'accepted_count',height(D),'excluded_count',height(excluded), ...
     'interpolation_used',canInterpolate,'RoomID',D.RoomID(1), ...
@@ -209,14 +231,20 @@ T = renamevars(T, ["X_m","Y_m","SensorHeight_m"], ...
 T.EvidenceClass = repmat("SOFTWARE_FIXTURE", height(T), 1);
 end
 
-function [matched, rejected] = moving_plan_status(csvFile, rows, layout)
-matched = false;
-rejected = "marker_count_or_order_unverified";
+function [marker, rejected, pos] = moving_plan_status(csvFile, rows, layout)
+n = height(rows);
+marker = false(n,1);
+s = strings(n,1); v = nan(n,1);
+pos = table(s,s,s,s,s,s,s,v,v,v,v,v, 'VariableNames', ...
+    {'AssociationMode','LayoutID','CalibrationID','CalibrationSHA256','PositionReviewSHA256','PositionStatus', ...
+     'PositionEvidenceRef','ObservedX_m','ObservedY_m','PositionError_m','PublicationDelay_s','FrameOffset_s'});
+rejected = repmat("marker_count_or_order_unverified",n,1);
+timed = any(rows.Trigger_source == "timed_route/passive_next_result");
 if ~isempty(layout)
-    rejected = "timed_fixture_manifest_or_schedule_unverified";
-elseif any(rows.Trigger_source == "timed_route/passive_next_result")
-    rejected = "timed_position_evidence_unverified";
-    return
+    rejected(:) = "timed_fixture_manifest_or_schedule_unverified";
+elseif timed
+    pos.AssociationMode(:) = "automatic_timed";
+    rejected(:) = "timed_position_evidence_unverified";
 end
 manifestFile = fullfile(fileparts(csvFile), "run_manifest.json");
 if isempty(rows) || ~isfile(manifestFile)
@@ -224,18 +252,58 @@ if isempty(rows) || ~isfile(manifestFile)
 end
 try
     manifest = jsondecode(fileread(manifestFile));
-    if isempty(layout)
-        matched = marker_plan_matches(manifest, rows);
-    else
-        matched = timed_fixture_matches(csvFile, manifest, rows, layout);
+    mode = string(manifest.association_mode);
+    if ~isempty(layout)
+        if timed_fixture_matches(csvFile, manifest, rows, layout)
+            rejected(:) = "";
+        end
+        return
+    elseif mode ~= "automatic_timed" && ~timed
+        if marker_plan_matches(manifest, rows)
+            marker(:) = true;
+            rejected(:) = "";
+            pos.AssociationMode(:) = "automatic_marker";
+        end
+        return
     end
 catch
-    % Invalid evidence stays in the exclusion report.
     return
 end
-if matched
-    rejected = "";
+pos.AssociationMode(:) = "automatic_timed";
+rejected(:) = "timed_position_evidence_unverified";
+reportFile = fullfile(fileparts(csvFile), "position-review.json");
+if mode ~= "automatic_timed" || ~isfile(reportFile)
+    return
 end
+input = read_timed_map_input(csvFile, reportFile);
+if isempty(input)
+    return
+end
+events = input.events;
+if numel(events) ~= n || ~isequal(string({events.station_id})', rows.StationID) || ...
+        ~isequal(string({events.event})', rows.("Detection point")) || ...
+        ~isequal(string({events.capture_status})', rows.Status) || any(rows.RunID ~= string(input.run.RunID)) || ...
+        string(input.run.raw_csv_sha256) ~= file_sha256(csvFile) || string(input.run.manifest_sha256) ~= file_sha256(manifestFile)
+    return
+end
+pos.LayoutID(:) = string(input.run.layout_id);
+pos.CalibrationID(:) = string(input.run.calibration_id);
+pos.CalibrationSHA256(:) = string(input.calibration_sha256);
+pos.PositionReviewSHA256(:) = string(input.report_sha256);
+for k = 1:n
+    e = events(k);
+    pos.PositionStatus(k) = string(e.position_status);
+    pos.PositionEvidenceRef(k) = string(e.evidence_ref);
+    if ~isempty(e.publication_delay_s), pos.PublicationDelay_s(k) = e.publication_delay_s; end
+    if ~isempty(e.frame_offset_s), pos.FrameOffset_s(k) = e.frame_offset_s; end
+    if ~isempty(e.error_m)
+        pos.ObservedX_m(k) = e.observed_x_m;
+        pos.ObservedY_m(k) = e.observed_y_m;
+        pos.PositionError_m(k) = e.error_m;
+    end
+end
+rejected = "timed_position_" + pos.PositionStatus;
+rejected(pos.PositionStatus == "within_tolerance") = "";
 end
 
 function matched = marker_plan_matches(manifest, rows)
@@ -517,6 +585,8 @@ xlabel(ax,'X / m'); ylabel(ax,'Y / m');
 if purpose == "timed_fixture"
     caption = 'Software fixture | scaled GitHub route schematic';
     xlabel(ax,'X / fixture units'); ylabel(ax,'Y / fixture units');
+elseif purpose == "timed_field"
+    caption = 'Dots = mean observed probe positions at DHT publication (not scheduled station coordinates)';
 elseif purpose == "room_moving"
     caption = 'Dots = means assigned to marker locations; readings follow the crossing';
 else
