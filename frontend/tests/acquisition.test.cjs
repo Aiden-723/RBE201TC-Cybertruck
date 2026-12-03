@@ -288,6 +288,7 @@ test('acquisition token change during key prefetch must prevent the old command 
   const {client, calls} = fixtureClient(call => call.headers.Authorization === 'Bearer ' + TOKEN_OLD ?
     oldKey.promise : response(snapshot(RUN_B, {experiment_key:KEY_NEW})));
   client.token = TOKEN_OLD;
+  client.state={...snapshot(RUN_A),connected:true}; // Known status; client has not received a key yet.
   const command = client.command({action:'start_run', purpose:'bench_diagnostic', notes:FIXTURE});
   assert.equal(calls.length, 1); assert.equal(calls[0].method, 'GET');
   client.setToken(TOKEN_NEW); oldKey.resolve(response());
@@ -356,6 +357,43 @@ test('acquisition missing selected run falls back through one read-only queued r
   assert.ok(!client.networkError);
   assert.equal(calls.at(-1).url, '/api/v1/experiments');
   assert.ok(calls.every(call => call.method === 'GET'));
+});
+
+test('acquisition rejects a response for an explicitly different selected RunID', async () => {
+  const {client,calls}=fixtureClient(()=>response(snapshot(RUN_C)));
+  seed(client);
+  await client.select(RUN_B);
+  assert.equal(client.state.connected,false);
+  assert.equal(client.state.selected_run.run_id,RUN_A);
+  assert.match(client.networkError,/RunID/);
+  await assert.rejects(client.download('csv'));
+  await assert.rejects(client.command(capture()),/尚未确认/);
+  assert.equal(calls.length,1);
+});
+
+test('acquisition rejects a late download when the default live view changes RunID', async t => {
+  const blob=deferred();t.after(()=>blob.resolve(new Blob([FIXTURE])));
+  const {client,calls}=fixtureClient(call=>call.url.endsWith('/csv')?
+    {ok:true,blob:()=>blob.promise}:response(snapshot(RUN_B)));
+  seed(client);
+  const download=client.download('csv');
+  await client.refresh();
+  assert.equal(client.state.selected_run.run_id,RUN_B);
+  blob.resolve(new Blob([FIXTURE]));
+  await assert.rejects(download,/变化/);
+  assert.ok(calls.every(call=>call.method==='GET'));
+});
+
+test('formal timed exports wait for the seal and use the same confirmed RunID', async () => {
+  const {client,calls}=fixtureClient(()=>({ok:true,blob:async()=>new Blob([FIXTURE])}));
+  const open={...runInfo(RUN_A),purpose:'room_moving',association_mode:'automatic_timed'};
+  client.apply(snapshot(RUN_A,{selected_run:open}));
+  for(const kind of ['csv','manifest'])await assert.rejects(client.download(kind),/尚未封存/);
+  assert.equal(calls.length,0);
+  client.apply(snapshot(null,{selected_run:{...open,closed_at:'2026-12-02T08:00:00Z'}}));
+  assert.equal((await client.download('csv')).filename,'temperature_points_'+RUN_A+'.csv');
+  assert.equal((await client.download('manifest')).filename,'run_manifest_'+RUN_A+'.json');
+  assert.deepEqual(calls.map(c=>c.url),['/api/v1/experiments/'+RUN_A+'/csv','/api/v1/experiments/'+RUN_A+'/manifest']);
 });
 
 // A deliberately small VM DOM exercises production listeners and text sinks.
@@ -432,6 +470,8 @@ function memoryPage({motorEnabled = false, acquisitionState = snapshot(null), ha
     return event;
   }
   return {element, elements, calls, key,
+    windowEvent:(type, fields={})=>{for(const listener of windowListeners.get(type)||[])listener(fields);},
+    intervalCount:()=>intervalTasks.size,
     keyUp:code=>{for(const listener of windowListeners.get('keyup')||[])listener({code,preventDefault(){}});},
     heartbeat:async()=>{for(const [id,task] of [...timeoutTasks])if(task.delay===100){timeoutTasks.delete(id);await task.callback();}},
     get client(){return client;},
@@ -469,6 +509,24 @@ test('formal timed form sends the original calibration only for the intended roo
   assert.equal(requests[0].data.calibration_id,calibration.calibration_id);
   assert.equal(requests[0].data.trigger,'timed');
   assert.ok(!('stations' in requests[0].data));
+});
+
+test('acquisition restored from page cache rechecks status and restarts polling', async t => {
+  let current=RUN_A;
+  const page=memoryPage({handler:call=>call.url==='/api/v1/experiments'?response(snapshot(current)):undefined});
+  t.after(page.close);await turn();
+  assert.match(page.element('acq-run-info').textContent,new RegExp('RunID '+RUN_A));
+  page.windowEvent('pagehide',{persisted:true});
+  assert.equal(page.intervalCount(),0);
+  assert.match(page.element('acq-run-info').textContent,/最后一次收到/);
+  assert.equal(page.element('acq-csv').disabled,true);
+  current=RUN_B;
+  page.windowEvent('pageshow',{persisted:true});
+  await settleUntil(()=>page.client.state.selected_run?.run_id===RUN_B,'restored page must confirm the latest run');
+  assert.equal(page.intervalCount(),1);
+  assert.match(page.element('acq-run-info').textContent,new RegExp('RunID '+RUN_B));
+  assert.doesNotMatch(page.element('acq-run-info').textContent,/最后一次收到/);
+  assert.ok(page.calls.every(call=>call.method==='GET'));
 });
 
 test('acquisition page initialization and benign polling never write or start motors', async t => {
