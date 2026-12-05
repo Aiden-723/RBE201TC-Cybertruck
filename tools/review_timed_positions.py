@@ -8,7 +8,9 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # Also works with python -I.
 from check_data import read_csv
 from timed_station_calibration import load_layout, validate
 from station_calibration import finite, required_text
@@ -166,6 +168,24 @@ def review(run, sheet):
             'counts': dict(Counter(p['position_status'] for p in points)), 'points': points}
 
 
+def calibration_fingerprint(calibration, stations):
+    """Canonical survey content; stations have been validated and ordered by layout."""
+    def normalized(value):
+        # The browser reserializes JSON numbers, e.g. 1.0 -> 1 and -0.0 -> 0.
+        # Ignore spelling differences without rounding any measured values.
+        if isinstance(value, dict):
+            return {k: normalized(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [normalized(v) for v in value]
+        if type(value) is float and value.is_integer():
+            return int(value)
+        return value
+
+    content = json.dumps(normalized({**calibration, 'stations': list(stations)}),
+                         sort_keys=True, allow_nan=False).encode()
+    return hashlib.sha256(content).hexdigest()
+
+
 def map_input(run, report_path):
     identity, cal, plan, rows = run
     check(cal is not None and identity['evidence_class'] == 'FIELD_POSITION_REVIEW',
@@ -189,9 +209,8 @@ def map_input(run, report_path):
                        'evidence_ref': obs.get('evidence_ref') if isinstance(obs.get('evidence_ref'), str) else '',
                        'error_m': p['error_m'], 'frame_offset_s': p['frame_offset_s'],
                        'publication_delay_s': p['publication_delay_s']})
-    calibration_bytes = json.dumps({**cal, 'stations': list(plan.values())}, sort_keys=True, allow_nan=False).encode()
     return {'run': identity, 'report_sha256': hashlib.sha256(report_raw).hexdigest(),
-            'calibration_sha256': hashlib.sha256(calibration_bytes).hexdigest(), 'events': events}
+            'calibration_sha256': calibration_fingerprint(cal, plan.values()), 'events': events}
 
 
 def main():
