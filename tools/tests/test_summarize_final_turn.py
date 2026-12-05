@@ -98,6 +98,22 @@ class FinalTurnSummaryTests(unittest.TestCase):
             with self.subTest(reason=expected):
                 self.assertEqual(self.result(self.journal(samples))['reason'], expected)
 
+    def test_impossible_final_turn_transitions_cannot_report_recentering(self):
+        start = sample(0, 'turn', 5)
+        align = sample(0, 'align', 6, 'turn_angle_reached')
+        done = sample(1, 'follow', 8)
+        for samples in (
+            [start, align, sample(0, 'follow', 7), done],
+            [start, align, sample(0, 'turn', 7), done],
+            [start, align, sample(1, 'align', 7), done],
+            [start, align, done, sample(0, 'align', 9)],
+        ):
+            with self.subTest(samples=samples):
+                row = self.result(self.journal(samples, short=True))
+                self.assertEqual(row['software_status'], 'unusable_log')
+                self.assertEqual(row['reason'], 'invalid_final_turn_transition')
+                self.assertIsNone(row['recentered_elapsed_s'])
+
     def test_cli_stdout_matches_analysis_and_never_rewrites_the_export(self):
         record = self.journal([sample(14, 'turn', 5)])
         with tempfile.TemporaryDirectory() as temp:

@@ -30,6 +30,7 @@ def valid_time(value):
 
 def turn_times(samples, target):
     started = sighted = recentered = previous = None
+    turning, aligning, completed = (target, 'turn'), (target, 'align'), (target + 1, 'follow')
     for sample in samples:
         mono, index, phase = (sample.get(key) for key in ('monotonic', 'turn_index', 'phase'))
         if (not valid_time(mono) or (previous is not None and mono < previous)
@@ -37,16 +38,30 @@ def turn_times(samples, target):
                 or not isinstance(phase, str) or phase not in PHASES):
             raise ValueError('invalid_sample')
         previous = mono
-        if index == target and phase == 'turn' and started is None:
-            started = mono
-        elif index == target and phase == 'align' and sighted is None:
+        step = (index, phase)
+        # The controller increments the index in the same update that exits
+        # align. It cannot return to the approach or restart a completed bend.
+        if recentered is not None:
+            if step != completed:
+                raise ValueError('invalid_final_turn_transition')
+        elif sighted is not None:
+            if step == completed:
+                if mono <= sighted:
+                    raise ValueError('missing_or_invalid_first_sighting')
+                recentered = mono
+            elif step != aligning:
+                raise ValueError('invalid_final_turn_transition')
+        elif step == aligning:
             if started is None or mono <= started or sample.get('reason') != 'turn_angle_reached':
                 raise ValueError('missing_or_invalid_turn_start')
             sighted = mono
-        elif index == target + 1 and phase == 'follow' and recentered is None:
-            if sighted is None or mono <= sighted:
-                raise ValueError('missing_or_invalid_first_sighting')
-            recentered = mono
+        elif step == completed:
+            raise ValueError('missing_or_invalid_first_sighting')
+        elif step == turning:
+            if started is None:
+                started = mono
+        elif started is not None or index == target + 1:
+            raise ValueError('invalid_final_turn_transition')
     return started, sighted, recentered
 
 
