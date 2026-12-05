@@ -5,7 +5,7 @@ vehicle motion is inferred, and software fixture units are never called metres.
 """
 import argparse
 from decimal import Decimal
-from itertools import combinations
+from itertools import combinations, product
 import hashlib
 import json
 import math
@@ -124,6 +124,18 @@ def pairs(points):
     return [[float(x), float(y)] for x,y in points]
 
 
+def require_distinguishable_axes(expected, measured, tolerance_squared):
+    # A nonzero triangle area alone is not enough: a thin triangle near x=y
+    # can fit both the declared and swapped axes within the survey tolerance.
+    for (ix, iy), sx, sy in product(((0, 1), (1, 0)), (1, -1), (1, -1)):
+        if (ix, iy, sx, sy) == (0, 1, 1, 1):
+            continue
+        check(any((sx*p[ix]-q[0])**2 + (sy*p[iy]-q[1])**2 > tolerance_squared
+                  for p, q in zip(measured, expected)),
+              'Reference points have ambiguous axis orientation at the declared tolerance; '
+              'measure additional references that distinguish swapped or reversed axes')
+
+
 def validate_floorplan(doc, calibration, layout):
     surveyed = validate(calibration, layout)
     check(isinstance(doc, dict) and doc.get('schema') == SCHEMA and doc.get('evidence_class') == 'FIELD_SURVEY',
@@ -146,6 +158,7 @@ def validate_floorplan(doc, calibration, layout):
     stations = {p['id']: point([p['x_m'],p['y_m']], p['id']) for p in surveyed}
     tol = number(doc.get('reference_tolerance_m'), 'reference_tolerance_m')
     check(tol >= 0, 'reference_tolerance_m must be nonnegative')
+    tolerance_squared = tol**2
     refs = doc.get('reference_points')
     check(isinstance(refs,list) and 3 <= len(refs) <= len(stations), 'Measure at least three station reference points')
     seen, measured, checks = set(), [], []
@@ -158,13 +171,15 @@ def validate_floorplan(doc, calibration, layout):
         xy = point(ref.get('xy'), sid, scale)
         measured.append(xy)
         delta2 = sum((a-b)**2 for a,b in zip(xy,stations[sid]))
-        check(delta2 <= tol**2, f'{sid}: exceeds reference tolerance; recheck origin, axes and units')
+        check(delta2 <= tolerance_squared, f'{sid}: exceeds reference tolerance; recheck origin, axes and units')
         checks.append({'station_id':sid, 'floorplan_xy_m':pairs([xy])[0],
                        'station_xy_m':pairs([stations[sid]])[0], 'error_m':float(delta2.sqrt()),
                        'evidence_ref':ref['evidence_ref']})
-    check(any(cross(*triple) != 0 for triple in combinations([stations[sid] for sid in seen],3)) and
+    expected = [stations[ref['station_id']] for ref in refs]
+    check(any(cross(*triple) != 0 for triple in combinations(expected,3)) and
           any(cross(*triple) != 0 for triple in combinations(measured,3)),
           'Use non-collinear station references to check both axes')
+    require_distinguishable_axes(expected, measured, tolerance_squared)
     outside = [sid for sid,p in stations.items() if not contains(reachable,p)]
     check(not outside, 'Surveyed station(s) outside reachable probe area: ' + ', '.join(outside))
     route_doc = doc.get('surveyed_route')

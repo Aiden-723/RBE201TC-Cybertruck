@@ -79,6 +79,32 @@ class FloorplanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'duplicated'):
             self.checked()
 
+    def require_separating_reference(self, coords, wrong_axes):
+        self.doc['reachable_boundary'] = [[0, 0], [230, 0], [230, 210], [0, 210]]
+        for station, (x, y) in zip(self.calibration['stations'], coords):
+            station.update(x_m=x, y_m=y)
+        self.doc['calibration_sha256'] = floor.template(self.calibration, self.layout)['calibration_sha256']
+
+        def references(points):
+            return [{'station_id': f'S{i:02d}', 'xy': [100*x, 100*y], 'evidence_ref': 'UNIT_TEST'}
+                    for i, (x, y) in enumerate(points, 1)]
+
+        for description, points in [('declared axes', coords), ('wrong axes', list(map(wrong_axes, coords)))]:
+            with self.subTest(reference_orientation=description):
+                self.doc['reference_points'] = references(points)
+                with self.assertRaisesRegex(ValueError, 'ambiguous axis orientation'):
+                    self.checked()
+        self.doc['reference_points'] = references(coords) + [
+            {'station_id': 'S09', 'xy': [50, 25], 'evidence_ref': 'UNIT_TEST independent reference'},
+        ]
+        self.assertEqual(len(self.checked()['reference_checks']), 4)
+
+    def test_noncollinear_references_near_diagonal_cannot_certify_swapped_axes(self):
+        self.require_separating_reference([(0, 0), (1, 1.001), (2, 2)], lambda xy: xy[::-1])
+
+    def test_noncollinear_references_near_y_axis_cannot_certify_x_direction(self):
+        self.require_separating_reference([(0, 0), (.001, 1), (0, 2)], lambda xy: (-xy[0], xy[1]))
+
     def test_crossing_polygon_and_vertex_duplication_rejected(self):
         for edges, reason in [([[0,0],[200,200],[200,0],[0,200]], 'self-intersecting'),
                               ([[0,0],[200,0],[0,200],[0,0]], 'duplicate vertex'),
