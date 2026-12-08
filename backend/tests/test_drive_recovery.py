@@ -84,7 +84,12 @@ class DriveRecoveryTests(unittest.TestCase):
         for pattern in ((1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0)):
             self.assertFalse(self.tick(pattern)['next_turn_ready'])
         state = self.tick(WHITE)
-        self.assertEqual(state['reason'], 'line_lost')
+        self.assertEqual(state['reason'], 'recover_right')
+        self.assertEqual(state['turn_index'], 0)
+        self.assertEqual(self.motion.snapshot()['outputs'], [20, 20, -20, -20])
+        for _ in range(5):
+            state = self.tick(WHITE, dt=.09)
+        self.assertEqual(state['reason'], 'line_gap_timeout')
         self.assertEqual(state['turn_index'], 0)
         self.assertEqual(self.motion.snapshot()['outputs'], [0] * 4)
 
@@ -113,21 +118,24 @@ class DriveRecoveryTests(unittest.TestCase):
         self.tick((0, 0, 0, 1))
         self.assertFalse(self.tick((0, 0, 1, 1))['next_turn_ready'])
         self.assertFalse(self.tick((0, 1, 1, 1))['next_turn_ready'])
-        self.assertEqual(self.tick(WHITE)['reason'], 'line_lost')
+        state = self.tick(WHITE)
+        self.assertEqual(state['reason'], 'recover_left')
+        self.assertEqual(state['turn_index'], 0)
+        self.assertEqual(self.motion.snapshot()['outputs'], [-20, -20, 20, 20])
 
     def test_sustained_widening_survives_narrowing_or_one_center_sample(self):
         widening = (0, 0, 0, 1)
         edge = (0, 1, 1, 1)
         cases = (
-            (7, ((0, 1, 0, 1), (0, 0, 1, 1), (0, 0, 1, 1), edge), True),
-            (3, (CENTER, widening, edge, edge), True),
-            (8, (edge,), True),
-            (8, (CENTER,), True),
-            (8, (CENTER, CENTER), False),
-            (8, ((1, 0, 0, 0), (1, 1, 1, 0)), False),
-            (1, (edge,), False),
+            (7, ((0, 1, 0, 1), (0, 0, 1, 1), (0, 0, 1, 1), edge), 'corner'),
+            (3, (CENTER, widening, edge, edge), 'corner'),
+            (8, (edge,), 'corner'),
+            (8, (CENTER,), 'corner'),
+            (8, (CENTER, CENTER), 'line_lost'),
+            (8, ((1, 0, 0, 0), (1, 1, 1, 0)), 'recover_right'),
+            (1, (edge,), 'recover_left'),
         )
-        for wide_frames, departure, expect_turn in cases:
+        for wide_frames, departure, expected in cases:
             with self.subTest(wide_frames=wide_frames, departure=departure):
                 self.follower.stop()
                 self.session = self.follower.start()
@@ -138,13 +146,14 @@ class DriveRecoveryTests(unittest.TestCase):
                 for pattern in departure:
                     self.tick(pattern)
                 crossing = self.tick(WHITE)
-                if expect_turn:
+                if expected == 'corner':
                     self.assertEqual(crossing['white_samples'], 1)
                     self.assertEqual(self.tick(WHITE)['white_samples'], 2)
                     self.assertEqual(self.tick(WHITE)['reason'], 'route_turn_left')
                 else:
-                    self.assertEqual(crossing['reason'], 'line_lost')
-                    self.assertEqual(self.motion.snapshot()['outputs'], [0] * 4)
+                    self.assertEqual(crossing['reason'], expected)
+                    self.assertEqual(crossing['turn_index'], 0)
+                    self.assertEqual(crossing['white_samples'], 0)
 
     def test_full_width_corner_survives_until_three_consecutive_white_samples(self):
         self.tick()
@@ -178,6 +187,38 @@ class DriveRecoveryTests(unittest.TestCase):
             state = self.tick(CENTER, yaw=-165)
         self.assertEqual(state['turn_index'], 1)
         self.assertEqual(state['phase'], 'follow')
+
+    def test_late_line_contact_does_not_restart_the_same_turn(self):
+        self.begin_left_turn(start_yaw=-15)
+        self.tick(WHITE, yaw=80)
+        edge = (0, 1, 1, 1)
+        caught = self.tick(edge, yaw=113.24)
+        self.assertEqual(caught['reason'], 'turn_angle_reached')
+        self.assertEqual(self.motion.snapshot()['outputs'], [0] * 4)
+        state = self.tick(edge, yaw=115.16)
+        self.assertEqual(state['phase'], 'align')
+        self.assertEqual(self.motion.snapshot()['outputs'], [20] * 4)
+        self.tick((0, 0, 1, 1), yaw=115.16)
+        self.tick(CENTER, yaw=115.16)
+        state = self.tick(CENTER, yaw=115.16)
+        self.assertEqual((state['phase'], state['turn_index']), ('follow', 1))
+
+    def test_right_edge_recovers_after_turn_and_returns_to_center(self):
+        self.begin_left_turn()
+        self.tick((0, 1, 1, 1), yaw=60.68)
+        self.tick(CENTER, yaw=91.06)
+        state = self.tick(CENTER, yaw=91.06)
+        self.assertEqual((state['phase'], state['turn_index']), ('follow', 1))
+        for pattern in ((1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0)):
+            self.tick(pattern, yaw=91.06)
+        state = self.tick(WHITE, yaw=82.2)
+        self.assertEqual((state['phase'], state['turn_index']), ('follow', 1))
+        self.assertEqual(state['reason'], 'recover_right')
+        self.assertEqual(self.motion.snapshot()['outputs'], [20, 20, -20, -20])
+        self.tick(WHITE, yaw=79, dt=.12)
+        state = self.tick(CENTER, yaw=78)
+        self.assertEqual(state['reason'], 'center')
+        self.assertEqual(self.motion.snapshot()['outputs'], [20] * 4)
 
     def test_turn_stops_at_130_degrees_without_a_line(self):
         self.begin_left_turn()

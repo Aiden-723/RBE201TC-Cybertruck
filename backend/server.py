@@ -460,11 +460,17 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
         read_marker_dht = ((lambda: server.service.sensors.one('dht11'))
                            if isinstance(follower, TrackImuFollower) else None)
         try:
+            timed_layout = None
+            if server.route_progress is not None:
+                view = server.route_progress
+                planned = [(sid, index, offset) for index, leg in enumerate(view.schedule) for sid, offset in leg]
+                timed_layout = {'layout_id': view.snapshot('manual')['layout_id'],
+                                'stations': [dict(id=sid, expected_turn_index=index, scheduled_offset_s=offset, order=n)
+                                             for n, (sid, index, offset) in enumerate(planned, 1)]}
             server.acquisition = AcquisitionManager(acquisition_dir, observed_status,
                                                     sensor_only=server.motor is None,
                                                     read_marker_dht=read_marker_dht,
-                                                    timed_station_ids=(server.route_progress.station_ids
-                                                                       if server.route_progress else ()))
+                                                    timed_layout=timed_layout)
         except Exception:
             server.server_close()
             raise

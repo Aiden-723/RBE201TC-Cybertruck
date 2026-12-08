@@ -26,35 +26,53 @@ class LineTrials:
         self.closed = False
         self.queue = queue.SimpleQueue()
         self.stream = None
+        self.load_errors = []
         for path in self.directory.glob('line_*.json'):
-            record = json.loads(path.read_text())
-            if record['status'] == 'running':
-                journal = self.directory / (record['id'] + '.jsonl')
-                events = []
-                if journal.exists():
-                    for line in journal.read_text().splitlines():
-                        try: events.append(json.loads(line))
-                        except ValueError: break
-                if events:
-                    last = events[-1]
-                    start, end = record.get('start_recorded_monotonic'), last.get('recorded_monotonic')
-                    if start is not None and end is not None:
-                        record['duration_s'] = max(0, end - start)
-                    record['event_count'] = len(events)
-                    record['sample_count'] = sum(e.get('event') == 'sample' for e in events)
-                    record['patterns'], record['actions'] = {}, {}
-                    for event in events:
-                        if event.get('event') == 'sample':
-                            pattern = ''.join(map(str, event.get('values') or [])) or 'unknown'
-                            record['patterns'][pattern] = record['patterns'].get(pattern, 0) + 1
-                            action = event.get('reason', 'unknown')
-                            record['actions'][action] = record['actions'].get(action, 0) + 1
-                    record['last_recorded_at'] = last.get('recorded_at')
-                record.update(status='interrupted', stop_reason='service_restart', ended_at=None)
-                self._save(record)
+            try:
+                record = self._load_record(path)
+            except (OSError, ValueError, KeyError, TypeError):
+                # Keep the original bytes for recovery; one interrupted file
+                # must not take down the whole monitor or unrelated records.
+                self.load_errors.append(path.name)
+                self.error = 'record_history_load_failed'
+                continue
             self.records[record['id']] = record
         self.worker = threading.Thread(target=self._work, name='line-trial-writer', daemon=True)
         self.worker.start()
+
+    def _load_record(self, path):
+        record = json.loads(path.read_text())
+        if (not isinstance(record, dict) or record.get('id') != path.stem or
+                record.get('status') not in ('running', 'finished', 'interrupted') or
+                not isinstance(record.get('started_at'), str)):
+            raise ValueError('invalid_trial_metadata')
+        if record['status'] == 'running':
+            journal = self.directory / (record['id'] + '.jsonl')
+            events = []
+            if journal.exists():
+                for line in journal.read_text().splitlines():
+                    try: event = json.loads(line)
+                    except ValueError: break
+                    if not isinstance(event, dict): break
+                    events.append(event)
+            if events:
+                last = events[-1]
+                start, end = record.get('start_recorded_monotonic'), last.get('recorded_monotonic')
+                if start is not None and end is not None:
+                    record['duration_s'] = max(0, end - start)
+                record['event_count'] = len(events)
+                record['sample_count'] = sum(e.get('event') == 'sample' for e in events)
+                record['patterns'], record['actions'] = {}, {}
+                for event in events:
+                    if event.get('event') == 'sample':
+                        pattern = ''.join(map(str, event.get('values') or [])) or 'unknown'
+                        record['patterns'][pattern] = record['patterns'].get(pattern, 0) + 1
+                        action = event.get('reason', 'unknown')
+                        record['actions'][action] = record['actions'].get(action, 0) + 1
+                record['last_recorded_at'] = last.get('recorded_at')
+            record.update(status='interrupted', stop_reason='service_restart', ended_at=None)
+            self._save(record)
+        return record
 
     def _save(self, record):
         path = self.directory / (record['id'] + '.json')
@@ -146,7 +164,7 @@ class LineTrials:
     def snapshot(self):
         with self.lock:
             return dict(enabled=True, active_id=self.active, error=self.error,
-                        records=[{key: copy.deepcopy(record.get(key)) for key in ('id', 'started_at', 'ended_at', 'duration_s', 'status', 'stop_reason', 'result', 'sample_count')}
+                        load_errors=list(self.load_errors), records=[{key: copy.deepcopy(record.get(key)) for key in ('id', 'started_at', 'ended_at', 'duration_s', 'status', 'stop_reason', 'result', 'sample_count')}
                                  for record in sorted(self.records.values(), key=lambda r:r['started_at'], reverse=True)])
 
     def annotate(self, data):

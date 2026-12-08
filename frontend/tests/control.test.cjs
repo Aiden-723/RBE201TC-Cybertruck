@@ -419,6 +419,16 @@ test('mounted automatic selection never starts; only existing start button hands
   } finally {await f.close();}
 });
 
+test('finished cockpit shows only full-route Start and Stop, without the temporary bend test',()=>{
+  const fs=require('node:fs'), path=require('node:path');
+  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  const script=fs.readFileSync(path.join(__dirname,'../control.js'),'utf8');
+  const actions=html.match(/<div class="auto-actions">(.*?)<\/div>/s)[1];
+  assert.deepEqual([...actions.matchAll(/<button id="([^"]+)"/g)].map(m=>m[1]),['auto-start','auto-stop']);
+  assert.doesNotMatch(html,/final-sharp-(?:test|confirm)|末弯测试/);
+  assert.doesNotMatch(script,/autonomy_final_sharp_test/);
+});
+
 for(const event of ['blur','hidden','pagehide']){
   test(`mounted ${event} during a pending start rejects the late response`,async()=>{
     const backend=autoFixture();const pending=deferred();backend.handle(body=>body?.action==='autonomy_start'?pending.promise:undefined);

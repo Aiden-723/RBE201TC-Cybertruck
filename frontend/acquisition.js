@@ -45,6 +45,14 @@ function acquisitionReading(row,key){
   const n=Number(value);return Number.isFinite(n)?n.toFixed(1):'—';
 }
 
+function acquisitionPublication(row){
+  const value=row.Sampled_at;
+  return row.Status==='success'&&typeof value==='string'&&Number.isFinite(Date.parse(value))?value:'—';
+}
+function unsealedFormalTimed(run){
+  return run?.purpose==='room_moving'&&run.association_mode==='automatic_timed'&&!run.closed_at;
+}
+
 class AcquisitionClient{
   constructor({fetch=globalThis.fetch.bind(globalThis),change=()=>{}}={}){
     this.fetch=fetch;this.change=change;this.token='';this.key='';this.viewRun=null;
@@ -66,13 +74,20 @@ class AcquisitionClient{
       return payload.data;
     }finally{clearTimeout(timer);this.controllers.delete(abort);}
   }
-  apply(data){if(data.experiment_key)this.key=data.experiment_key;this.networkError=null;this.state={...data,connected:true};this.change(this.state);}
+  apply(data){this.key=data.experiment_key||'';this.networkError=null;this.state={...data,connected:true};this.change(this.state);}
+  disconnect(message){
+    ++this.epoch;this.selectionPending=false;this.key='';this.networkError=message;
+    this.state={...this.state,connected:false};this.change(this.state);
+  }
   async refresh(){
     if(this.refreshing||this.commanding){this.refreshQueued=true;return;}
-    this.refreshing=true;const epoch=this.epoch;
+    this.refreshing=true;const epoch=this.epoch,requested=this.viewRun;
     try{
-      const data=await this.request(this.viewRun?'/'+encodeURIComponent(this.viewRun):'');
-      if(epoch===this.epoch){this.selectionPending=false;this.apply(data);}
+      const data=await this.request(requested?'/'+encodeURIComponent(requested):'');
+      if(epoch===this.epoch){
+        if(requested&&data.selected_run?.run_id!==requested)throw Error('采集响应的 RunID 与所选运行不符。');
+        this.selectionPending=false;this.apply(data);
+      }
     }catch(error){
       if(epoch===this.epoch){
         this.networkError=error.message;this.state={...this.state,connected:false};
@@ -95,6 +110,7 @@ class AcquisitionClient{
   }
   async command(data){
     if(this.commanding||this.selectionPending)throw Error('采集操作或视图正在更新，请勿重复点击。');
+    if(!this.state.connected||!this.state.enabled)throw Error('采集连接尚未确认；未发送操作。');
     if(!data||typeof data!=='object'||Array.isArray(data))throw Error('采集命令格式无效');
     this.commanding=true;const epoch=++this.epoch,id=++this.mutationId;
     this.error=null;this.change(this.state);
@@ -109,13 +125,16 @@ class AcquisitionClient{
   }
   async download(kind){
     if(this.selectionPending||this.commanding||!this.state.connected)throw Error('视图尚未确认，请等待刷新后下载。');
-    if(!['csv','manifest'].includes(kind)||!this.state.selected_run?.run_id)throw Error('先选择一个已有运行。');
-    const id=this.state.selected_run.run_id,epoch=this.epoch;
+    const run=this.state.selected_run;
+    if(!['csv','manifest'].includes(kind)||!run?.run_id)throw Error('先选择一个已有运行。');
+    if(unsealedFormalTimed(run))throw Error('正式定时采集尚未封存，请等待结束后再下载。');
+    const id=run.run_id,epoch=this.epoch;
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);this.controllers.add(abort);
     try{
       const response=await this.fetch(ACQ_BASE+'/'+encodeURIComponent(id)+'/'+kind,{headers:this.headers(),credentials:'omit',cache:'no-store',redirect:'error',signal:abort.signal});
       if(!response.ok)throw Error('下载失败，原始记录未更改。');
-      const blob=await response.blob();if(epoch!==this.epoch)throw Error('访问或视图已变化，请重新下载快照。');
+      const blob=await response.blob();
+      if(epoch!==this.epoch||!this.state.connected||this.state.selected_run?.run_id!==id)throw Error('访问或视图已变化，请重新下载快照。');
       return {blob,filename:kind==='csv'?'temperature_points_'+id+'.csv':'run_manifest_'+id+'.json'};
     }finally{clearTimeout(timer);this.controllers.delete(abort);}
   }
@@ -132,6 +151,9 @@ function mountAcquisition(){
   const purpose=()=>{
     const {automatic,formal}=selection();
     $('acq-formal').hidden=!formal;
+    const calibrated=automatic&&formal&&client.state.timed_enabled===true;
+    $('acq-timed-calibration').hidden=!calibrated;
+    $('acq-station-table').hidden=calibrated;
     $('acq-start').textContent=automatic?'新建自动采集':formal?'新建正式站点运行':'新建联调运行';
   };
   function options(element,items,selected){
@@ -152,12 +174,12 @@ function mountAcquisition(){
     }
     if($('acq-purpose-marker-test'))$('acq-purpose-marker-test').textContent=timed?'自动定时联调':'自动横线联调';
     if($('acq-purpose-marker-room'))$('acq-purpose-marker-room').textContent=timed?'自动房间定时采集':'自动房间采集';
-    $('acq-mode').textContent=sensorOnly?'桌面传感器测试 · 电机接口未开启；仅保存联调数据，不用于房间地图。':timed?'从起点自动驾驶即保存定时联调；正式采集请先导入 S01–S34 的实测站点表。位置按时间估计。':'站点记录 · 需保持实物停稳；正式数据必须关联实测坐标。';
+    $('acq-mode').textContent=sensorOnly?'桌面传感器测试 · 电机接口未开启；仅保存联调数据，不用于房间地图。':timed?'从起点自动驾驶即保存定时联调；正式采集请先导入与本趟组号、房间和编号一致的实测校准 JSON。位置按时间估计。':'站点记录 · 需保持实物停稳；正式数据必须关联实测坐标。';
     $('acq-purpose-formal').disabled=sensorOnly;
     if((sensorOnly&&selection().formal)||(!hasAutomatic&&selection().automatic)){
       $('acq-purpose').value='bench_diagnostic';
-      purpose();
     }
+    purpose();
     $('acq-start').disabled=!available||!!active||state.busy||client.commanding;
     options($('acq-run'),state.runs?.map(r=>[r.run_id,(r.purpose==='bench_diagnostic'?'联调 · ':'正式 · ')+r.run_id])||[],client.selectionPending?client.viewRun:run?.run_id);
     $('acq-run').disabled=!state.connected||!state.enabled||!state.runs?.length||client.commanding;
@@ -170,22 +192,23 @@ function mountAcquisition(){
     $('acq-capture').disabled=!available||!viewingActive||state.busy||state.closing||client.commanding;
     $('acq-cancel').disabled=!available||!state.busy||automaticRun||state.committing||state.closing||client.commanding;
     $('acq-close').disabled=!available||!active||state.closing||client.commanding;
-    $('acq-csv').disabled=$('acq-manifest').disabled=!available||!run||client.commanding;
+    $('acq-csv').disabled=$('acq-manifest').disabled=!available||!run||client.commanding||unsealedFormalTimed(run);
     const marker=run?.marker_capture;
     const markerSummary=marker?.expected!=null?' · 横线 '+marker.detected+' / '+marker.expected+(marker.station_count_matched?'':' · 测点数待核对'):'';
     const runTitle=timedRun?'自动定时采集（位置估计）':run?.association_mode==='automatic_marker'?'自动横线采集':run?.purpose==='bench_diagnostic'?'联调采集':'正式站点';
     const timingSummary=timedRun?' · '+run.event_count+' / 34 个计划点':'';
-    $('acq-run-info').textContent=client.selectionPending?'正在载入所选运行；暂不允许记录或导出旧视图。':run?runTitle+' · '+(run.closed_at?'已结束':run.interrupted?'异常中断':state.timed_prepared_run_id===run.run_id?'等待自动驾驶':'采集中')+markerSummary+timingSummary:available?(timed?'从起点开启自动驾驶后开始定时采集。':'尚无运行；不会自动采集。'):'等待采集接口';
+    const freshness=state.connected?'':'最后一次收到 · ';
+    $('acq-run-info').textContent=client.selectionPending?'正在载入所选运行；暂不允许记录或导出旧视图。':run?freshness+'RunID '+run.run_id+' · '+runTitle+' · '+(run.closed_at?'已封存':run.interrupted?'异常中断（未封存）':state.timed_prepared_run_id===run.run_id?'等待自动驾驶':'采集中（未封存）')+markerSummary+timingSummary:available?(timed?'从起点开启自动驾驶后开始定时采集。':'尚无运行；不会自动采集。'):'等待采集接口';
     const message=client.error||client.networkError||state.error||state.timed_error;
     $('acq-message').textContent=message?(message==='result_committing'?'结果已开始落盘，取消未被接受；可等待结果或结束运行。':ACQ_ERRORS[message]||message):client.selectionPending?'正在确认视图…':state.operation==='start'?'正在创建并保存新运行…':state.operation==='close'?'正在保存最终清单并结束运行…':state.closing?'正在完成本条收尾并结束运行…':state.committing?'结果正在落盘；终态提交开始后不能再取消。':state.timed_running?'正在定时采集；停车后自动保存，可以导出。':state.timed_prepared_run_id?'正式点位已准备；请在图示起点开始自动驾驶。':state.timed_preparing?'正在核对并保存正式点位计划…':automaticRun?(state.marker_running?'正在自动记录短横线。':'采集就绪，请开始自动驾驶。'):state.busy?'等待下一次新发布结果，请保持实物停稳…':active?'已就绪：实物停稳并适应后，点击“记录下一条结果”。':timed?'从起点自动行驶即可记录。':'先新建运行；没有现场坐标时可选自动横线联调。';
     $('acq-message').hidden=!message&&!state.busy&&!state.operation&&!state.closing&&!state.committing&&!client.selectionPending;
     $('acq-message').classList.toggle('acq-error',!!message);
     const fragment=document.createDocumentFragment();
-    if(!run?.events?.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=6;td.textContent='尚无事件';tr.append(td);fragment.append(tr);}
+    if(!run?.events?.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=7;td.textContent='尚无事件';tr.append(td);fragment.append(tr);}
     for(const event of run?.events||[]){
       const tr=document.createElement('tr');tr.dataset.status=event.Status;
       const label=(run.association_mode==='automatic_marker'||timedRun)&&event.StationID?event['Detection point']+' · '+event.StationID:event['Detection point'];
-      for(const value of [label,event['Trigger time'],acquisitionReading(event,'Temperature_°C'),acquisitionReading(event,'Humidity_%RH'),ACQ_STATUS[event.Status]||event.Status,event.Explanation||'']){const td=document.createElement('td');td.textContent=value;tr.append(td);}
+      for(const value of [label,event['Trigger time'],acquisitionPublication(event),acquisitionReading(event,'Temperature_°C'),acquisitionReading(event,'Humidity_%RH'),ACQ_STATUS[event.Status]||event.Status,event.Explanation||'']){const td=document.createElement('td');td.textContent=value;tr.append(td);}
       fragment.append(tr);
     }
     $('acq-events').replaceChildren(fragment);
@@ -200,12 +223,21 @@ function mountAcquisition(){
       const data={action:'start_run',purpose:value,notes:$('acq-notes').value};
       if(automatic)data.trigger=client.state.timed_enabled?'timed':'marker';
       if(formal){
-        data.group_id=$('acq-group').value.trim();data.room_id=$('acq-room').value.trim();data.stations=parseStationCSV($('acq-stations').value);
+        data.group_id=$('acq-group').value.trim();data.room_id=$('acq-room').value.trim();
         if(!data.group_id||!data.room_id)throw Error('实际组号和唯一房间标识尚未填写。');
         if(data.trigger==='timed'){
-          const ids=new Set(data.stations.map(s=>s.station_id));
-          if(ids.size!==34||!Array.from({length:34},(_,i)=>'S'+String(i+1).padStart(2,'0')).every(id=>ids.has(id)))throw Error('定时正式采集须填写 S01–S34 的全部实测站点；按 ID 对应，不按 CSV 行序。');
-        }
+          data.calibration_id=$('acq-calibration-id').value.trim();
+          const file=$('acq-calibration-file').files?.[0];
+          if(!data.calibration_id||!file)throw Error('请填写本趟预期校准编号并选择实测校准 JSON。');
+          if(file.size>128*1024)throw Error('校准文件过大；请使用简短的现场证据编号。');
+          const epoch=client.epoch;
+          try{data.calibration=JSON.parse((await file.text()).trim());}
+          catch{throw Error('校准文件不是有效 JSON。');}
+          if(epoch!==client.epoch||!client.state.timed_enabled||selection().value!==value||
+             file!==$('acq-calibration-file').files?.[0]||data.group_id!==$('acq-group').value.trim()||
+             data.room_id!==$('acq-room').value.trim()||data.calibration_id!==$('acq-calibration-id').value.trim())throw Error('读取期间配置已变化，请重新提交。');
+          if(data.calibration?.group_id!==data.group_id||data.calibration?.room_id!==data.room_id||data.calibration?.calibration_id!==data.calibration_id)throw Error('校准文件与本趟组号、房间或预期编号不一致。');
+        }else data.stations=parseStationCSV($('acq-stations').value);
       }
       await client.command(data);
     }catch(error){showError(error);}
@@ -218,9 +250,17 @@ function mountAcquisition(){
   // prevents the default, without stopping propagation or sending motor commands.
   $('acq-start-form').addEventListener('keydown',event=>{if(event.code==='Space'&&!event.isComposing&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.target.matches('textarea,input:not([type])')){const input=event.target;if(typeof input.selectionStart==='number'){input.setRangeText(' ',input.selectionStart,input.selectionEnd,'end');event.preventDefault();}}});
   document.addEventListener('rdk-token',event=>client.setToken(event.detail));
-  const timer=setInterval(()=>{if(!document.hidden)client.refresh();},1000);
-  window.addEventListener('pagehide',()=>clearInterval(timer));
-  client.refresh();
+  let timer;
+  const startPolling=()=>{
+    clearInterval(timer);
+    timer=setInterval(()=>{if(!document.hidden)void client.refresh();},1000);
+    void client.refresh();
+  };
+  window.addEventListener('offline',()=>client.disconnect('采集连接中断；不重发写入。'));
+  window.addEventListener('online',()=>{if(!document.hidden)void client.refresh();});
+  window.addEventListener('pagehide',event=>{clearInterval(timer);if(event.persisted)client.disconnect('正在等待重新确认运行。');});
+  window.addEventListener('pageshow',event=>{if(event.persisted)startPolling();});
+  startPolling();
 }
-if(typeof module!=='undefined')module.exports={AcquisitionClient,parseStationCSV,acquisitionReading};
+if(typeof module!=='undefined')module.exports={AcquisitionClient,parseStationCSV,acquisitionReading,acquisitionPublication};
 if(typeof document!=='undefined')mountAcquisition();

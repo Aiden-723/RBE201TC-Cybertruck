@@ -47,7 +47,8 @@ class TimedTests(unittest.TestCase):
         route = json.loads((root / 'deploy/imu_route.json').read_text())
         progress = RouteProgress.load(root / 'frontend/route-layout.json', route['turns'],
                                       final_sharp_right=route['final_sharp_right'])
-        self.layout = progress.calibration_layout()
+        self.layout = json.loads((root / 'frontend/route-layout.json').read_text())
+        self.assertEqual(progress.station_ids, tuple(p['id'] for p in self.layout['stations']))
         self.manager = AcquisitionManager(self.directory.name, self.forbidden_fetch,
                                           read_marker_dht=self.feed.read, timed_layout=self.layout, timeout=.4)
         self.addCleanup(self.manager.close)

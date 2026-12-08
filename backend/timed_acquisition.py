@@ -61,11 +61,13 @@ class TimedAcquisition:
         if parent.is_symlink():
             raise ValueError('invalid_output_directory')
         stations = config.get('stations') or {key: Station(key) for key in self.station_ids}
+        metadata = {'source': 'existing sampler snapshot; no extra hardware reader',
+                    'notes': config.get('notes', ''),
+                    'stations': [stations[key].__dict__ for key in self.station_ids]}
+        if 'calibration' in config:
+            metadata['calibration'] = config['calibration']
         log = RunLog(parent, purpose=purpose, group_id=config.get('group_id', ''),
-                     room_id=config.get('room_id', ''), now=self.now,
-                     metadata={'source': 'existing sampler snapshot; no extra hardware reader',
-                               'notes': config.get('notes', ''),
-                               'stations': [stations[key].__dict__ for key in self.station_ids]},
+                     room_id=config.get('room_id', ''), now=self.now, metadata=metadata,
                      transport='in_process_snapshot', association_mode='automatic_timed',
                      motion_policy='timed_route')
         log.manifest['timed_capture'] = {'expected': len(self.station_ids), 'run_key': None,
