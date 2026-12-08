@@ -60,14 +60,23 @@ class DrivingMode:
                 if callable(getattr(self.follower, 'reset_route', None)):
                     self.follower.reset_route()
                 return self.snapshot()
-            if action == 'autonomy_start':
-                if set(data) not in ({'action'}, {'action', 'speed'}):
+            if action in ('autonomy_start', 'autonomy_final_sharp_test'):
+                final_test = action == 'autonomy_final_sharp_test'
+                if set(data) not in (({'action'},) if final_test else ({'action'}, {'action', 'speed'})):
                     raise ValueError('invalid_autonomy_start')
                 if self.follower is None:
                     raise ControlError('autonomy_not_configured')
                 if self.mode != 'automatic':
                     raise ControlError('automatic_mode_required')
-                owner = self.follower.start(speed=data['speed']) if 'speed' in data else self.follower.start()
+                if final_test:
+                    if not getattr(self.follower, 'supports_final_sharp_test', False):
+                        raise ControlError('final_sharp_test_unavailable')
+                    state = self.snapshot()
+                    if state['armed'] or any(state['outputs']) or state['autonomy']['running']:
+                        raise ControlError('already_in_use')
+                    owner = self.follower.start_final_sharp_test()
+                else:
+                    owner = self.follower.start(speed=data['speed']) if 'speed' in data else self.follower.start()
                 # The executor is only armed here. A first valid, explicit
                 # owner heartbeat is required before it can issue motion.
                 return {**self.snapshot(), 'autonomy_session': owner}

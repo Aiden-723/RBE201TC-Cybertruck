@@ -1,6 +1,5 @@
 """Thread-safe observational state and explicitly opt-in passive serial reader."""
 from datetime import datetime, timezone
-import sys
 import threading
 import time
 
@@ -66,13 +65,6 @@ class PassiveSerial:
             if factory is None:
                 from serial import Serial
                 factory = Serial
-                if sys.platform.startswith('linux'):
-                    from motor_control import _AtomicModemLines
-
-                    class AtomicSerial(_AtomicModemLines, Serial):
-                        pass
-
-                    factory = AtomicSerial
             self.serial = factory(port=None, baudrate=115200, timeout=0.2,
                                   exclusive=True, xonxoff=False, rtscts=False, dsrdtr=False)
             self.serial.dtr = False

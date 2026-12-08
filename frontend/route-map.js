@@ -13,8 +13,7 @@ function validateRouteLayout(layout){
 }
 function timedRouteMeasurements(layout,progress){
   const data=progress?.timed_measurements;
-  if(!layout||progress?.layout_id!==layout.layout_id||typeof progress.run_key!=='string'||!progress.run_key||
-    data?.run_key!==progress.run_key||typeof data.run_id!=='string'||!data.run_id||!Array.isArray(data.points))return null;
+  if(!layout||progress?.layout_id!==layout.layout_id||typeof progress.run_key!=='string'||!progress.run_key||data?.run_key!==progress.run_key||!Array.isArray(data.points))return null;
   const known=new Set(layout.stations.map(s=>s.id)),seen=new Set();
   const points=data.points.filter(p=>p&&known.has(p.station_id)&&!seen.has(p.station_id)&&seen.add(p.station_id)).map(p=>({...p,
     valid:p.status==='success'&&typeof p.temperature_c==='number'&&Number.isFinite(p.temperature_c)&&typeof p.humidity_pct==='number'&&Number.isFinite(p.humidity_pct)}));
@@ -23,19 +22,8 @@ function timedRouteMeasurements(layout,progress){
 function timedPointText(point){
   if(!point)return '点击测点查看本次结果 · 位置按时间估计，非实测米坐标';
   const status={success:'有效',timeout:'超时',pending:'等待新结果',cancelled:'已取消',sensor_failure:'传感器失败',request_failure:'请求失败'};
-  const sampled=typeof point.sampled_at==='string'&&Number.isFinite(Date.parse(point.sampled_at))
-    ? ' · DHT11 发布时间 '+point.sampled_at : '';
   return point.station_id+' · '+(point.valid?point.temperature_c.toFixed(1)+' °C / '+point.humidity_pct.toFixed(1)+' %RH':(status[point.status]||'无有效读数')+' · — °C / — %RH')+
-    (Number.isFinite(point.offset_s)?' · 计划 '+point.offset_s+' 秒':'')+sampled+' · 位置按时间估计';
-}
-function timedRunText(layout,measurement,state){
-  if(!measurement)return '本次尚无已确认记录';
-  const planned=layout.stations.length;
-  const unrecorded=planned-measurement.recorded;
-  const stale=state==='stale'||state==='unavailable';
-  return (stale?'最后一次收到的记录 · ':'')+'RunID '+measurement.run_id+' · 计划 '+planned+' · 已记录 '+measurement.recorded+
-    ' · 有效 '+measurement.successful+' · 未记录 '+unrecorded+
-    (measurement.recording?(stale?' · 当时记录中':' · 记录中'):'')+(measurement.error?' · 保存异常':'');
+    (Number.isFinite(point.offset_s)?' · 计划 '+point.offset_s+' 秒':'')+' · 位置按时间估计';
 }
 function routeView(layout,progress,elapsed=0){
   const empty={state:'unavailable',label:'等待数据',leg:null,turn:null,station:null,detail:'草图参考 · 非米制地图 · 不代表车辆实时坐标'};
@@ -168,7 +156,7 @@ function mountRouteMap(){
       group.setAttribute('aria-label',description);group.querySelector('title').textContent=description;
     }
     if(currentLabel)currentLabel.textContent=view.station?'计划触发 '+view.station+'（时间估计）':'';
-    $('route-measurements').textContent=timedRunText(layout,measurement,view.state);
+    $('route-measurements').textContent=measurement?'本次 '+measurement.recorded+' / 34 · 有效 '+measurement.successful+(measurement.recording?' · 记录中':'')+(measurement.error?' · 保存异常':''):'本次尚无已确认记录';
     showPoint();
     $('route-status').textContent=view.label;
     $('route-empty').hidden=view.leg!==null||view.turn!==null;
@@ -183,5 +171,5 @@ function mountRouteMap(){
   window.addEventListener('pageshow',event=>{if(event.persisted)poller.setVisible(!document.hidden);});
   poller.visible=!document.hidden;poller.publish();void poller.refresh();
 }
-if(typeof module!=='undefined')module.exports={ROUTE_LAYOUT_ID,validateRouteLayout,routeView,RouteProgress,timedRouteMeasurements,timedPointText,timedRunText};
+if(typeof module!=='undefined')module.exports={ROUTE_LAYOUT_ID,validateRouteLayout,routeView,RouteProgress,timedRouteMeasurements,timedPointText};
 if(typeof document!=='undefined')mountRouteMap();

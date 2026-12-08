@@ -233,6 +233,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('trial_recorder_unavailable')
                 result = self.server.trials.annotate(data)
             else:
+                if (isinstance(data, dict) and data.get('action') == 'autonomy_final_sharp_test'
+                        and self.server.acquisition is not None):
+                    acquisition = self.server.acquisition.snapshot()
+                    if any(acquisition.get(key) for key in ('active_run_id', 'busy', 'closing',
+                                                            'timed_prepared_run_id')):
+                        raise ControlError('finish_acquisition_before_test')
                 result = self.server.driving_mode.command(data)
         except OSError:
             self.reply(409, {'code': 'record_persistence_failed'})
@@ -457,14 +463,19 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
             server.acquisition = AcquisitionManager(acquisition_dir, observed_status,
                                                     sensor_only=server.motor is None,
                                                     read_marker_dht=read_marker_dht,
-                                                    timed_layout=(server.route_progress.calibration_layout()
-                                                                  if server.route_progress else None))
+                                                    timed_station_ids=(server.route_progress.station_ids
+                                                                       if server.route_progress else ()))
         except Exception:
             server.server_close()
             raise
     if server.driving_mode.follower is not None and (server.trials or server.acquisition or server.route_progress):
         def observe_line(entry):
+            final_test = entry.get('final_sharp_test') is True
             if server.trials:
+                if final_test and entry['event'] == 'start_armed':
+                    entry = {**entry, 'configuration': {**entry['configuration'],
+                             'test_scope': 'final_sharp_turn', 'start_station_hint': 'S30',
+                             'start_turn_index': entry['turn_index']}}
                 server.trials.observe(entry)
             manager = server.acquisition
             progress = server.route_progress
@@ -480,7 +491,7 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
                             manager.observe_timing(event)  # Queue only; no disk or hardware here.
                     except Exception:
                         progress.disable_run()
-            elif manager:
+            elif manager and not final_test:
                 manager.observe_line(entry)  # Historical/other-layout mode only.
 
         server.driving_mode.follower.event_sink = observe_line
