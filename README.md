@@ -1,8 +1,6 @@
 # RBE201TC Cybertruck
 
-> **给组员：`fix/timed-acquisition-acceptance` 是测试分支，请勿部署到小车。** 它从 [PR #12](https://github.com/Aiden-723/RBE201TC-Cybertruck/pull/12) 的 `8a9cfcd` 分出，用来验证 34 点定时采集回放、房间校准绑定，以及 MATLAB R2026b Update 2 能否从回放记录生成温湿度图。这里用的是 `SOFTWARE_FIXTURE` 模拟数据，不是正式房间测量。
->
-> 验收时请打开[这个分支的 Actions 记录](https://github.com/Aiden-723/RBE201TC-Cybertruck/actions?query=branch%3Afix%2Ftimed-acquisition-acceptance)，按同一个提交号查看 **MATLAB tests** 和 **Offline tests**。这两个检查只验证软件，不代表已经合并或通过实车验收。
+> **当前车端源码与 GitHub 主线：** 见[2026-12-08 版本说明](docs/VEHICLE_VERSION_20261208.md)。主线保留现车确认过的控制器，并包含尚未上车的采集与网页增强；同步代码不等于部署。软件回放和 MATLAB 测试使用独立标记的夹具，不作为正式房间测量。
 
 RDK X5 四轮差速小车项目：中文单页控制台、键盘遥控、相机预览、四路循线、DHT11温湿度、IMU相对转弯、数据记录与MATLAB地图分析。
 
@@ -53,7 +51,7 @@ docs/           当前文档、来源清单、审计及历史路径索引
 
 ## 当前重点
 
-自动驾驶通过 `deploy/imu_route.json` 选择 `TrackImuFollower`，用四路探头循线。确认弯道后先停下并等待连续 3 个新全白样本，再以当时朝向为参考转向。第 15 弯在过横线时保持直行，重新居中后才允许触发尖角右转。该弯从相对 120° 开始接受重新压线，到 180° 仍找不到线就停车。
+自动驾驶通过 [路线配置](deploy/imu_route.json) 选择 `TrackImuFollower`，用四路探头循线。已识别的普通弯可在连续 3 个新全白样本后触发，普通 PWM 弯在相对 40°–150° 范围找线。第 15 弯通过连接支线并重新居中后才触发锐角右转，在相对 120°–260° 范围找线；最右探头见线后停止原地转向并向前接线，连续居中后按原路线继续。末弯试跑按钮已撤下，正常全程启动与停止保持不变。
 
 手动三档为 PWM 620（低速、默认）、700（中速）、800（高速），自动档为 PWM 650。数值是发给两线 TT 电机驱动板的指令。控制台显示路线进度和 34 个参考点，并在行驶中按计划时间记录温湿度。正式位置需现场核验。详细配置见[当前状态](docs/CURRENT_STATUS.md)与[数据采集说明](DATA_COLLECTION.md)。
 

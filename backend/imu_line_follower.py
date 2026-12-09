@@ -61,6 +61,9 @@ class ImuLineFollower(BasicLineFollower):
         self.heading_sample = {key: value.get(key) for key in ('monotonic', 'successes', 'revision', 'age_seconds')}
         return value
 
+    def _start_turn_index(self):
+        return 0
+
     def start(self, speed=20):
         with self._lock:
             value = self._imu_locked(self.clock())
@@ -68,10 +71,10 @@ class ImuLineFollower(BasicLineFollower):
                 raise ValueError('route_not_configured')
             if self._running:
                 raise ValueError('autonomy_already_running')
-            # The existing Start button starts a NEW recorded test, not a resume.
+            # Start a new run before arming or publishing any trial events.
             self.imu_revision = value['revision']
             self._white_samples = 0
-            self.turn_index = 0
+            self.turn_index = self._start_turn_index()
             self.target_heading = value['heading_deg']
             self.turn_entry_heading = self.turn_started = None
             self.phase, self.seen_line = 'follow', False
