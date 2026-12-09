@@ -1,21 +1,30 @@
-function result = map_room(csvFiles, outputDirectory, runPurpose)
+function result = map_room(csvFiles, outputDirectory, runPurpose, floorplanFile)
 %MAP_ROOM Map stationary, marker or position-reviewed timed runs, or explicit fixtures.
 % MATLAB R2020b+. csvFiles: string array of raw CSVs or a raw-run directory.
 % Output directory must not already exist. Raw inputs are never modified.
 % Bench diagnostics, failures and invalid rows are saved as exclusions.
 % One mean per RunID/StationID is calculated before equal-weight run averages.
-% Interpolation is confined to the measured-point convex hull, NOT a room mask.
+% Optional source floorplan JSON clips formal automatic_timed maps to surveyed reach.
+% Without a floorplan, interpolation is confined to the measured-point convex hull.
 % For room_moving, keep each run_manifest.json next to its raw CSV.
 
 arguments
     csvFiles
     outputDirectory (1,1) string
     runPurpose (1,1) string {mustBeMember(runPurpose,["room_stationary","room_moving","timed_fixture"])} = "room_stationary"
+    floorplanFile (1,1) string = ""
 end
 % Empty fullfile prefixes refer to the current directory, not a new output tree.
 % Reject them before reading inputs or attempting any filesystem write.
 if ismissing(outputDirectory) || strlength(strip(outputDirectory)) == 0
     error('RBE:OutputPath', 'Specify a nonempty new analysis output directory.');
+end
+if ismissing(floorplanFile) || (floorplanFile ~= "" && strlength(strip(floorplanFile)) == 0)
+    error('RBE:FloorplanInput', 'Specify the original measured floorplan JSON, or omit the fourth argument.');
+end
+withFloorplan = floorplanFile ~= "";
+if withFloorplan && runPurpose ~= "room_moving"
+    error('RBE:FloorplanMode', 'A measured floorplan requires formal automatic_timed room data.');
 end
 if isfolder(outputDirectory) || isfile(outputDirectory)
     error('RBE:OutputExists', 'Use a new analysis output directory; no existing analysis is overwritten.');
@@ -150,6 +159,9 @@ if timedMap && (any(D.AssociationMode ~= "automatic_timed") || numel(unique(D.Ca
         numel(unique(D.CalibrationSHA256)) ~= 1 || numel(unique(D.LayoutID)) ~= 1)
     error('RBE:MixedCalibration', 'Analyze timed data with one surveyed calibration; keep marker runs separate.');
 end
+if withFloorplan && ~timedMap
+    error('RBE:FloorplanMode', 'Marker data cannot be used with a measured timed floorplan.');
+end
 if exceeds_location_tolerance(D.SensorHeight_m)
     error('RBE:MixedHeights', 'Sensor heights differ by more than 1 mm; analyze each measured plane separately.');
 end
@@ -210,16 +222,35 @@ if fixture
     runMeans = label_fixture_table(runMeans);
     summary = label_fixture_table(summary);
 end
+if withFloorplan
+    floorplan = read_room_floorplan(floorplanFile, D.SourceFile(1), D.CalibrationSHA256(1));
+    [coverage, surveyStations, mesh, reachable] = room_floorplan_analysis(floorplan, D, allRows, summary);
+    writetable(surveyStations, fullfile(outputDirectory, 'floorplan_stations.csv'));
+    write_room_coverage(fullfile(outputDirectory, 'coverage.json'), coverage);
+end
 writetable(D, fullfile(outputDirectory, 'accepted_events.csv'));
 writetable(runMeans, fullfile(outputDirectory, 'run_station_means.csv'));
 writetable(summary, fullfile(outputDirectory, 'station_summary.csv'));
-canInterpolate = ns>=3 && rank([sx-mean(sx), sy-mean(sy)])==2;
-plot_field(plotSummary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, plotPurpose, layout);
-plot_field(plotSummary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, plotPurpose, layout);
+if withFloorplan
+    canInterpolate = ~isempty(mesh.faces);
+    plot_surveyed_room(summary, st, 'Temperature / °C', 'temperature', outputDirectory, ...
+        floorplan, coverage, surveyStations, mesh, reachable);
+    plot_surveyed_room(summary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, ...
+        floorplan, coverage, surveyStations, mesh, reachable);
+else
+    canInterpolate = ns>=3 && rank([sx-mean(sx), sy-mean(sy)])==2;
+    plot_field(plotSummary, st, 'Temperature / deg C', 'temperature', outputDirectory, canInterpolate, plotPurpose, layout);
+    plot_field(plotSummary, srh, 'Relative humidity / %RH', 'humidity', outputDirectory, canInterpolate, plotPurpose, layout);
+end
 result = struct('summary',summary,'run_station_means',runMeans, ...
     'accepted_count',height(D),'excluded_count',height(excluded), ...
     'interpolation_used',canInterpolate,'RoomID',D.RoomID(1), ...
     'GroupID',D.GroupID(1),'run_purpose',runPurpose,'output_directory',outputDirectory);
+if withFloorplan
+    result.coverage = coverage;
+    result.floorplan = rmfield(floorplan, 'interpolation_or_coverage_evaluated');
+    result.floorplan_stations = surveyStations;
+end
 save(fullfile(outputDirectory, 'analysis.mat'), 'result');
 fprintf('Accepted %d events; excluded %d; %d stations. Interpolation: %d.\n', ...
     height(D), height(excluded), ns, canInterpolate);

@@ -15,7 +15,17 @@ result = map_room("实测数据/本趟RunID", "新的输出目录", "room_moving
 - `station_summary.csv`、`temperature.png`、`humidity.png` 使用观测坐标，各趟按站等权；定时结果的 `PositionSource` 为 `observed_at_publication`。少于三个非共线点不插值，阴影不代表覆盖整个房间。不同校准、定时与横线结果不能混合统计。
 - `excluded_rows.csv` 保留超时、取消和 `timed_position_outside_tolerance`、`timed_position_missing_observation`、`timed_position_time_mismatch` 等排除原因。原始素材由组员核查，软件不鉴定视频或给出物理精度保证。
 
-验证入口是 `addpath('matlab'); run_offline_tests()`。PR #12 已验证旧版离线与模拟导入；本分支新增正式结构回归 `TestTimedRoom`，只在临时目录内生成测试数据。实车验收仍需 #10 的现场 CSV、清单和可复核观测。下文带日期的旧测试计数仅是历史记录。
+验证入口是 `addpath('matlab'); run_offline_tests()`。`TestTimedRoom` 覆盖正式结构回归，只在临时目录内生成测试数据。实车验收仍需 #10 的现场 CSV、清单和可复核观测。下文带日期的旧测试计数仅是历史记录。
+
+## 叠加实测房间底图（仅正式定时采集）
+
+```matlab
+addpath('matlab');
+result = map_room("实测/定时原始记录", "分析/带底图双图01", ...
+    "room_moving", "实测/room-floorplan.json");
+```
+
+第四个参数传现场填写的原始底图 JSON，不传预检报告。两图对齐同一套米制墙线、可达区、站点和可选的测绘路线。插值只画在有效站点凸包与可达区的交集；边界外不外推。只够画点时仍可生成双图。`coverage.json` 的比例是可达区内的几何插值支撑，不代表实际采样面积；`floorplan_stations.csv` 对照计划站位、观测均值和缺测状态。底图格式、最小示例及正式对照验收步骤见[房间米制底图](../docs/ROOM_FLOORPLAN.md)。
 
 ## 自主巡线的横线采集数据
 
