@@ -26,6 +26,7 @@ def finite_time(value):
 @dataclass(frozen=True)
 class RouteView:
     state: str = 'waiting'
+    final_sharp_test: bool = False
     turn_index: int | None = None
     phase: str | None = None
     sample: float | None = None
@@ -94,12 +95,6 @@ class RouteProgress:
             return None
         return cls(groups, clock=clock, now=now)
 
-    def calibration_layout(self):
-        points = [{'id': sid, 'expected_turn_index': index, 'scheduled_offset_s': offset}
-                  for index, leg in enumerate(self.schedule) for sid, offset in leg]
-        return {'layout_id': LAYOUT_ID,
-                'stations': [dict(point, order=i) for i, point in enumerate(points, 1)]}
-
     @staticmethod
     def unavailable():
         return {'enabled': False, 'layout_id': None, 'state': 'unavailable', 'turn_index': None,
@@ -120,7 +115,7 @@ class RouteProgress:
         if not self._active:
             return ()
         self._active = False
-        self._view = replace(self._seal_leg(view), state=state, reason=reason)
+        self._view = replace(view if view.final_sharp_test else self._seal_leg(view), state=state, reason=reason)
         if view.run_key is None:
             return ()  # Arm/stop before real forward motion is not a sampling run.
         return ({'kind': 'end', 'run_key': view.run_key, 'monotonic': mono, 'reason': reason,
@@ -135,7 +130,7 @@ class RouteProgress:
             ended = self._finish('route_restarted', self.clock())
             self._active = True
             self._triggered = set()
-            self._view = RouteView()
+            self._view = RouteView(final_sharp_test=entry.get('final_sharp_test') is True)
             return ended
         if not self._active:
             return ()
@@ -153,8 +148,14 @@ class RouteProgress:
             return self.disable_run()
         if view.sample is not None and sample <= view.sample:
             return ()  # Cached reads cannot progress or renew the display.
-        if (index != 0 if view.turn_index is None else index not in (view.turn_index, view.turn_index + 1)):
+        initial_index = self.turn_count - 1 if view.final_sharp_test else 0
+        if (index != initial_index if view.turn_index is None else index not in (view.turn_index, view.turn_index + 1)):
             return self.disable_run()
+        if view.final_sharp_test:
+            # Show the observed leg/corner but never start a timed acquisition run.
+            state = 'turning' if phase != 'follow' else 'following'
+            self._view = replace(view, state=state, turn_index=index, phase=phase, sample=sample)
+            return ()
         if index != view.turn_index:
             view = replace(self._seal_leg(view), turn_index=index, leg_started=None, leg_sealed=False,
                            leg_marker_count=0, next_slot=0, last_point=None)
@@ -204,7 +205,9 @@ class RouteProgress:
         view = self._view  # Immutable reference; no locks or hardware snapshots.
         result = self.unavailable()
         result.update(enabled=True, layout_id=LAYOUT_ID, turn_count=self.turn_count, reason=None,
-                      sampling_method='timed_route', run_key=view.run_key)
+                      sampling_method='diagnostic_only' if view.final_sharp_test else 'timed_route', run_key=view.run_key)
+        if view.final_sharp_test:
+            result['final_sharp_test'] = True
         if mode != 'automatic':
             return {**result, 'state': 'manual'}
         now = self.clock()
@@ -218,7 +221,8 @@ class RouteProgress:
                       mismatched_legs=list(view.mismatched_legs), reason=view.reason)
         if view.turn_index is not None:
             leg = self.schedule[view.turn_index]
-            result['expected_in_leg'] = len(leg)
+            if not view.final_sharp_test:
+                result['expected_in_leg'] = len(leg)
             if state in ('following', 'turning'):
                 result['mapping'] = 'provisional'
             if state == 'following' and view.leg_started is not None and not view.leg_sealed:
