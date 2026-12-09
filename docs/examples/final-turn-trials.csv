@@ -1,0 +1,1 @@
+TrialID,PairID,RunOrder,Variant,Commit,ControllerSHA256,RouteConfigSHA256,ConditionsRef,TrialLogRef,ObservationRef,ReachedTurn,TurnStartedMonotonic_s,FirstSightMonotonic_s,RecenteredMonotonic_s,PassedExitMark,Outcome,StopReason,PhysicalStopWithinBoundary,ManualIntervention,Notes
