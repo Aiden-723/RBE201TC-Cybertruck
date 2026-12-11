@@ -345,27 +345,31 @@ end
 if s(end) == 'Z' || s(end) == 'z'
     s = [s(1:end-1) '+00:00'];
 end
-hasTz = ~isempty(regexp(s, '[+-]\d{2}:\d{2}$', 'once'));
-if ~hasTz
+if numel(s) < 25 || s(11) ~= 'T'
     return;
 end
-% Normalize fractional seconds to exactly 6 digits when present.
-tok = regexp(s, '^(?<head>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(?<frac>\d+))?(?<tz>[+-]\d{2}:\d{2})$', 'names', 'once');
-if isempty(tok)
+tz = s(end-5:end);
+if ~(tz(1) == '+' || tz(1) == '-') || tz(4) ~= ':'
     return;
 end
-frac = tok.frac;
-if isempty(frac)
-    sNorm = [tok.head tok.tz];
+body = s(1:end-6);
+if numel(body) == 19
+    sNorm = [body tz];
     fmt = 'yyyy-MM-dd''T''HH:mm:ssXXX';
-else
+elseif numel(body) > 20 && body(20) == '.'
+    frac = body(21:end);
+    if any(frac < '0' | frac > '9')
+        return;
+    end
     if numel(frac) < 6
         frac = [frac repmat('0', 1, 6 - numel(frac))];
     else
         frac = frac(1:6);
     end
-    sNorm = [tok.head '.' frac tok.tz];
+    sNorm = [body(1:19) '.' frac tz];
     fmt = 'yyyy-MM-dd''T''HH:mm:ss.SSSSSSXXX';
+else
+    return;
 end
 try
     parsed = datetime(sNorm, 'InputFormat', fmt, 'TimeZone', 'UTC');
