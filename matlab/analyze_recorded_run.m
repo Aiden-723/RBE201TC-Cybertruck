@@ -350,13 +350,13 @@ if ~hasTz
     return;
 end
 % Normalize fractional seconds to exactly 6 digits when present.
-tok = regexp(s, '^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?([+-]\d{2}:\d{2})$', 'tokens', 'once');
+tok = regexp(s, '^(?<head>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(?<frac>\d+))?(?<tz>[+-]\d{2}:\d{2})$', 'names', 'once');
 if isempty(tok)
     return;
 end
-frac = tok{2};
+frac = tok.frac;
 if isempty(frac)
-    sNorm = [tok{1} tok{3}];
+    sNorm = [tok.head tok.tz];
     fmt = 'yyyy-MM-dd''T''HH:mm:ssXXX';
 else
     if numel(frac) < 6
@@ -364,7 +364,7 @@ else
     else
         frac = frac(1:6);
     end
-    sNorm = [tok{1} '.' frac tok{3}];
+    sNorm = [tok.head '.' frac tok.tz];
     fmt = 'yyyy-MM-dd''T''HH:mm:ss.SSSSSSXXX';
 end
 try
