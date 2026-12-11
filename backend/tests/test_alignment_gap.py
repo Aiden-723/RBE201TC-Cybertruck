@@ -61,18 +61,18 @@ class AlignmentGapTests(unittest.TestCase):
         self.assertEqual(self.motor.snapshot()['outputs'], [0] * 4)
         self.assertEqual(state['turn_index'], 0)
 
-    def test_ordinary_pwm_turn_hands_off_at_40_only_on_a_fresh_black_reading(self):
+    def test_ordinary_pwm_turn_hands_off_on_fresh_black_without_an_angle_floor(self):
         for side in ('left', 'right'):
             with self.subTest(side=side):
                 self.begin_turn(side)
-                self.assertEqual(self.step(CENTER, 39.9)['phase'], 'turn')
-                self.assertEqual(self.step(CENTER, 40, fresh=False)['phase'], 'turn')
-                caught = self.step(CENTER, 40)
+                self.assertEqual(self.step(WHITE, -3)['phase'], 'turn')
+                self.assertEqual(self.step(CENTER, -3, fresh=False)['phase'], 'turn')
+                caught = self.step(CENTER, -3)
                 self.assertEqual((caught['phase'], caught['turn_index'], caught['reason']),
                                  ('align', 0, 'turn_angle_reached'))
                 self.assertEqual(self.motor.snapshot()['outputs'], [0] * 4)
-                self.assertEqual(self.step(CENTER, 41)['turn_index'], 0)
-                self.assertEqual(self.step(CENTER, 42)['turn_index'], 1)
+                self.assertEqual(self.step(CENTER, -2)['turn_index'], 0)
+                self.assertEqual(self.step(CENTER, -1)['turn_index'], 1)
 
     def test_ordinary_pwm_white_at_40_still_turns_and_stops_at_150(self):
         for side in ('left', 'right'):
@@ -219,6 +219,22 @@ class AlignmentGapTests(unittest.TestCase):
         self.establish_edge()
         self.step(WHITE, 80)
         self.assert_stopped(self.step(WHITE, 80, dt=.41, imu_live=False), 'imu_not_live')
+
+    def test_short_imu_outage_stops_motion_then_resumes_same_turn(self):
+        self.begin_turn()
+        paused = self.step(WHITE, 30, dt=.41, imu_live=False)
+        self.assertEqual((paused['reason'], paused['running'], paused['phase']), ('imu_not_live', True, 'turn'))
+        self.assertEqual(self.motor.snapshot()['outputs'], [0] * 4)
+        resumed = self.step(WHITE, 32)
+        self.assertEqual((resumed['reason'], resumed['turn_index']), ('route_turn_right', 0))
+        self.assertEqual(self.motor.snapshot()['outputs'], self.pivot)
+
+    def test_imu_wait_aborts_if_sensor_is_still_out_at_deadline(self):
+        self.begin_turn()
+        self.assertTrue(self.step(WHITE, 30, dt=.41, imu_live=False)['running'])
+        for _ in range(3):
+            self.assertTrue(self.step(WHITE, 30, dt=.3, imu_live=False)['running'])
+        self.assert_stopped(self.step(WHITE, 30, dt=.11, imu_live=False), 'imu_not_live')
 
 
 if __name__ == '__main__':

@@ -109,10 +109,10 @@ class MotorTests(unittest.TestCase):
         owner=motor.command({'action':'arm'})['session']
         self.assertEqual(motor.snapshot()['manual_speed_max'],800)
         wire.packets.clear()
-        for seq,power in enumerate((620,700,800,620)):
+        for seq,power in enumerate((650,700,800,650)):
             motor.command(dict(action='drive',session=owner,seq=seq,direction='forward',speed=power))
-        self.assertEqual(wire.packets,[b'$pwm:620,620,620,620#',b'$pwm:700,700,700,700#',
-                                       b'$pwm:800,800,800,800#',b'$pwm:620,620,620,620#'])
+        self.assertEqual(wire.packets,[b'$pwm:650,650,650,650#',b'$pwm:700,700,700,700#',
+                                       b'$pwm:800,800,800,800#',b'$pwm:650,650,650,650#'])
         motor.command(dict(action='release',session=owner,seq=4))
         self.assertEqual(wire.packets[-1],b'$pwm:0,0,0,0#')
 

@@ -12,6 +12,8 @@ import time
 
 from experiment_log import RunLog, Station, number, timestamp
 
+RECENT_GOOD_MAX_AGE_S = 5.0
+
 
 class TimedAcquisition:
     def __init__(self, root, station_ids, read_dht, remember, *, now=None, timeout=3,
@@ -88,6 +90,8 @@ class TimedAcquisition:
                            'humidity_pct': row['Humidity_%RH'] if row['Status'] == 'success' else None,
                            'triggered_at': row['Trigger time'], 'sampled_at': row['Sampled_at'] or None,
                            'offset_s': event['offset_s'], 'turn_index': event['turn_index']})
+            if '_cached_age_s' in event and row['Status'] == 'success':
+                points[-1].update(sample_source='recent_good_fallback', cache_age_s=event['_cached_age_s'])
         report = {'run_key': self.key, 'run_id': self.log.run_id,
                         'expected': len(self.station_ids), 'recorded': len(points),
                         'successful': sum(p['status'] == 'success' for p in points),
@@ -120,27 +124,75 @@ class TimedAcquisition:
             except ValueError:
                 published = -1
             if max(event['scheduled_monotonic'], self.last_outcome) < published <= cutoff:
-                self.last_outcome = published  # Failure publications cannot be reused either.
+                self.last_outcome = published  # Reject each distinct publication at most once.
+                diagnostics = None
                 try:
                     sampled = datetime.fromisoformat(source['sampled_at'])
                     if sampled.tzinfo is None or sampled.utcoffset() is None or sampled < event['triggered_at']:
                         raise ValueError('DHT timestamp precedes scheduled trigger or has no timezone')
+                    diagnostics = {k: source[k] for k in ('sampled_at', 'monotonic', 'successes', 'failures')
+                                   if k in source}
                     if source['status'] == 'error':
-                        self._finish('sensor_failure', str(source.get('error') or 'DHT sampler failure'), source=source)
-                        return
+                        raise ValueError(str(source.get('error') or 'DHT sampler failure'))
                     value = source['value']
                     number(value['temperature_c'], -20, 80)
                     number(value['humidity_pct'], 0, 100)
                 except (KeyError, TypeError, ValueError) as exc:
-                    self._finish('sensor_failure', str(exc), source=source)
+                    # A bad frame consumes itself, not the station's remaining window.
+                    event['_rejected_count'] = event.get('_rejected_count', 0) + 1
+                    event['_last_rejection'] = (str(exc)[:300], diagnostics)
+                else:
+                    note = self._retry_note(event)
+                    self._finish('success', 'Distinct DHT publication after planned route time; actual position unverified' + note,
+                                 value=value, source=source)
                     return
-                self._finish('success', 'Distinct DHT publication after planned route time; actual position unverified',
-                             value=value, source=source)
-                return
         if ending:
-            self._finish('cancelled', 'Route ended before an eligible distinct DHT publication')
+            self._finish('cancelled', 'Route ended before an eligible distinct DHT publication' + self._retry_note(event))
         elif next_point or self.clock() >= deadline:
-            self._finish('timeout', 'Next scheduled point or short capture deadline arrived without a distinct DHT publication')
+            # Formal station exports require a distinct post-trigger publication.
+            cached = self._recent_good(source, event, cutoff) if self.log.purpose == 'bench_diagnostic' else None
+            if cached is not None:
+                frame, age = cached
+                self.last_outcome = max(self.last_outcome, frame['monotonic'])
+                event['_cached_age_s'] = round(age, 3)
+                self._finish('success', f'备用：最近 5 秒有效读数（距本点采集截止 {age:.2f} 秒，非本站新读数），'
+                             '保留原发布时间' + self._retry_note(event), value=frame['value'], source=frame)
+            elif '_last_rejection' in event:
+                error, diagnostics = event['_last_rejection']
+                self._finish('sensor_failure', 'No valid DHT publication before the capture cutoff' +
+                             self._retry_note(event) + '; last error: ' + error, source=diagnostics)
+            else:
+                self._finish('timeout', 'Next scheduled point or short capture deadline arrived without a distinct DHT publication')
+
+    @staticmethod
+    def _recent_good(source, event, cutoff):
+        if not isinstance(source, dict):
+            return None
+        best = None
+        for frame in (source if source.get('status') == 'live' else None, source.get('last_good')):
+            if not isinstance(frame, dict):
+                continue
+            try:
+                age = cutoff - number(frame['monotonic'], low=0)
+                if not 0 <= age <= RECENT_GOOD_MAX_AGE_S:
+                    continue
+                sampled = datetime.fromisoformat(frame['sampled_at'])
+                if sampled.tzinfo is None or sampled.utcoffset() is None:
+                    continue
+                if abs((sampled - event['triggered_at']).total_seconds()) > RECENT_GOOD_MAX_AGE_S:
+                    continue
+                number(frame['value']['temperature_c'], -20, 80)
+                number(frame['value']['humidity_pct'], 0, 100)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if best is None or age < best[1]:
+                best = (frame, age)
+        return best
+
+    @staticmethod
+    def _retry_note(event):
+        rejected = event.get('_rejected_count', 0)
+        return f'; rejected {rejected} invalid DHT publication(s) in the same window' if rejected else ''
 
     def _end(self, reason, missed=()):
         if not self.log or self.log.closed:

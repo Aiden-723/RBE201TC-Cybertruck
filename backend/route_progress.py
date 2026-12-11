@@ -27,6 +27,7 @@ def finite_time(value):
 class RouteView:
     state: str = 'waiting'
     final_sharp_test: bool = False
+    initial_turn_index: int = 0
     turn_index: int | None = None
     phase: str | None = None
     sample: float | None = None
@@ -128,9 +129,14 @@ class RouteProgress:
         event = entry.get('event')
         if event == 'start_armed':
             ended = self._finish('route_restarted', self.clock())
-            self._active = True
             self._triggered = set()
-            self._view = RouteView(final_sharp_test=entry.get('final_sharp_test') is True)
+            final_test = entry.get('final_sharp_test') is True
+            start_index = entry.get('turn_index') if final_test else 0
+            if final_test and (type(start_index) is not int or not 0 <= start_index < self.turn_count):
+                self._view = RouteView(state='unavailable', final_sharp_test=final_test, reason='observation_failed')
+                return ended
+            self._active = True
+            self._view = RouteView(final_sharp_test=final_test, initial_turn_index=start_index)
             return ended
         if not self._active:
             return ()
@@ -148,8 +154,7 @@ class RouteProgress:
             return self.disable_run()
         if view.sample is not None and sample <= view.sample:
             return ()  # Cached reads cannot progress or renew the display.
-        initial_index = self.turn_count - 1 if view.final_sharp_test else 0
-        if (index != initial_index if view.turn_index is None else index not in (view.turn_index, view.turn_index + 1)):
+        if (index != view.initial_turn_index if view.turn_index is None else index not in (view.turn_index, view.turn_index + 1)):
             return self.disable_run()
         if view.final_sharp_test:
             # Show the observed leg/corner but never start a timed acquisition run.

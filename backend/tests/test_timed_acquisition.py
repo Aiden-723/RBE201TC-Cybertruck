@@ -234,7 +234,9 @@ class TimedTests(unittest.TestCase):
         self.assertEqual(self.manager.snapshot()['active_run_id'], manual.run_id)
         self.assertEqual(len(self.manager.snapshot()['runs']), 2)
 
-    def test_next_point_cancels_old_window_and_same_dht_publication_cannot_fill_two_points(self):
+    def test_formal_next_point_cancels_old_window_without_reusing_a_publication(self):
+        self.manager.command(self.formal())
+        self.wait(lambda: self.manager.snapshot()['timed_prepared_run_id'] is not None)
         self.start(); self.point()
         self.feed.publish(temperature=21); self.terminal()
         self.point('S02', offset_s=5)
@@ -246,7 +248,23 @@ class TimedTests(unittest.TestCase):
         report = self.end()
         self.assertEqual([p['temperature_c'] for p in report['points']], [21, None, 25])
 
-    def test_timeout_failure_cancel_keep_values_blank_and_never_last_good(self):
+    def test_bench_fallback_preserves_the_original_timestamp_and_marks_the_source(self):
+        self.manager.timed_capture.timeout = .15
+        stamp = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        self.feed.publish(temperature=22, stamp=stamp, mono=time.monotonic() - 1)
+        self.start()
+        self.point()
+        point = self.terminal()
+        self.assertEqual(point['sample_source'], 'recent_good_fallback')
+        self.assertEqual(point['sampled_at'], stamp)
+        self.assertEqual(point['temperature_c'], 22)
+        report = self.end()
+        manifest = json.loads(self.manager.export(report['run_id'], 'manifest')[1])
+        self.assertEqual(manifest['timed_capture']['points'][0], point)
+        rows = self.manager.snapshot(report['run_id'])['selected_run']['events']
+        self.assertEqual(rows[0]['Sampled_at'], stamp)
+
+    def test_timeout_failure_cancel_keep_values_blank_without_valid_recent_data(self):
         self.manager.timed_capture.timeout = .08
         self.start(); self.point(); self.terminal('timeout')
         self.point('S02'); self.feed.publish(status='error'); self.terminal('sensor_failure')

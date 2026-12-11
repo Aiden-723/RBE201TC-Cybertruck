@@ -477,14 +477,16 @@ def create_server(host='127.0.0.1', port=8765, collector=None, telemetry=None, s
     if server.driving_mode.follower is not None and (server.trials or server.acquisition or server.route_progress):
         def observe_line(entry):
             final_test = entry.get('final_sharp_test') is True
+            progress = server.route_progress
             if server.trials:
                 if final_test and entry['event'] == 'start_armed':
+                    start_index = entry['turn_index']
+                    stations = progress.schedule[start_index] if progress is not None else ()
                     entry = {**entry, 'configuration': {**entry['configuration'],
-                             'test_scope': 'final_sharp_turn', 'start_station_hint': 'S30',
-                             'start_turn_index': entry['turn_index']}}
+                             'test_scope': 'final_sharp_turn', 'start_station_hint': stations[-1][0] if stations else None,
+                             'start_turn_index': start_index}}
                 server.trials.observe(entry)
             manager = server.acquisition
-            progress = server.route_progress
             if progress:
                 try:
                     events = progress.observe(entry)

@@ -46,6 +46,8 @@ class ImuLineFollower(BasicLineFollower):
 
     def _imu_locked(self, now):
         value = self.imu.snapshot()
+        # A concurrent publication may land after the GPIO tick's timestamp.
+        now = max(now, self.clock())
         mono = value.get('monotonic')
         if (value.get('status') != 'live' or type(mono) not in (int, float) or
                 not math.isfinite(mono) or not 0 <= now - mono <= self.max_sensor_age):

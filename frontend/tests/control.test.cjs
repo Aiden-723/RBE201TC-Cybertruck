@@ -156,7 +156,8 @@ function autoFixture({mode='automatic',interval=8}={}) {
     assert.equal(url,'/api/v1/control');
     const body=request.body?JSON.parse(request.body):null;calls.push(body);requests.push({url,request});
     if(handler){const result=handler(body,request);if(result!==undefined)return result;}
-    if(body?.action==='autonomy_start')Object.assign(server,armed());
+    const starting=['autonomy_start','autonomy_final_sharp_test'].includes(body?.action);
+    if(starting)Object.assign(server,armed());
     if(body?.action==='autonomy_heartbeat'){
       assert.equal(body.autonomy_session,'opaque-auto-owner');
       server.armed=true;server.state='driving';server.outputs=[140,140,140,140];
@@ -169,7 +170,7 @@ function autoFixture({mode='automatic',interval=8}={}) {
     if(body?.action==='set_mode')server.driving_mode=body.mode;
     const state=snapshot();
     // Only the successful start response carries ownership, never GET/heartbeat/STOP.
-    if(body?.action!=='autonomy_start')delete state.autonomy_session;
+    if(!starting)delete state.autonomy_session;
     return reply(state);
   };
   return {control:new WheelControl({fetch,autonomyInterval:interval}),fetch,calls,requests,server,snapshot,armed,
@@ -388,9 +389,14 @@ function mountedFixture(f=autoFixture()) {
       dispatchEvent(event){for(const fn of listeners.get(event.type)||[])fn(event);return true;},
       fire(type,props={}){this.dispatchEvent({type,target:this,preventDefault(){},...props});}};
   }
-  const ids=['mode-manual','mode-auto','manual-controls','auto-controls','camera-title','autonomy-status','auto-start','auto-stop',
-    'auto-speed-30','auto-speed-20','auto-speed-40','drive-speed','drive-status','drive-message','drive-pwm','drive-stop','drive-speed-value'];
+  const ids=['mode-manual','mode-auto','manual-controls','auto-controls','camera-title','autonomy-status','auto-start','auto-final-sharp-test','auto-stop',
+    'auto-speed-30','auto-speed-20','auto-speed-40','drive-speed','drive-status','drive-message','drive-pwm','drive-stop',
+    'drive-speed-value','manual-speed-label'];
   const nodes=Object.fromEntries(ids.map(id=>[id,node()]));
+  if(f.server.command_mode==='pwm'){
+    const gears=['650','700','800'].map(value=>Object.assign(node(),{value}));
+    nodes['manual-pwm-gears']=Object.assign(node(),{querySelectorAll:()=>gears});
+  }
   const buttons=['forward','backward','left','right'].map(direction=>Object.assign(node(),{dataset:{drive:direction}}));
   const document=Object.assign(node(),{hidden:false,getElementById:id=>nodes[id]||null,querySelectorAll:()=>buttons});
   const window=node();let timerId=0;const timers=new Map(),intervals=new Map();
@@ -419,14 +425,39 @@ test('mounted automatic selection never starts; only existing start button hands
   } finally {await f.close();}
 });
 
-test('finished cockpit shows only full-route Start and Stop, without the temporary bend test',()=>{
+test('temporary bend button uses the dedicated command and shares the normal heartbeat and Stop',async()=>{
   const fs=require('node:fs'), path=require('node:path');
   const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-  const script=fs.readFileSync(path.join(__dirname,'../control.js'),'utf8');
   const actions=html.match(/<div class="auto-actions">(.*?)<\/div>/s)[1];
-  assert.deepEqual([...actions.matchAll(/<button id="([^"]+)"/g)].map(m=>m[1]),['auto-start','auto-stop']);
-  assert.doesNotMatch(html,/final-sharp-(?:test|confirm)|末弯测试/);
-  assert.doesNotMatch(script,/autonomy_final_sharp_test/);
+  assert.deepEqual([...actions.matchAll(/<button id="([^"]+)"/g)].map(m=>m[1]),
+    ['auto-start','auto-final-sharp-test','auto-stop']);
+  const backend=autoFixture();
+  backend.server.autonomy.final_sharp_test_available=true;
+  const f=mountedFixture(backend);await flush();
+  try {
+    const button=f.nodes['auto-final-sharp-test'];
+    assert.equal(button.hidden,false);
+    assert.equal(button.disabled,false);
+    assert.deepEqual(f.calls.filter(Boolean),[]);
+    button.fire('click');await flush();
+    assert.deepEqual(f.calls.filter(Boolean)[0],{action:'autonomy_final_sharp_test'});
+    assert.equal(f.calls.filter(body=>body?.action==='autonomy_heartbeat').length,1);
+    assert.equal(f.nodes['auto-start'].disabled,true);
+    assert.equal(button.disabled,true);
+    f.nodes['auto-stop'].fire('click');await flush();
+    assert.equal(f.calls.at(-1).action,'stop');
+  } finally {await f.close();}
+});
+
+test('temporary bend button cannot send a start when the backend lacks support',async()=>{
+  const f=mountedFixture();await flush();
+  try {
+    const button=f.nodes['auto-final-sharp-test'];
+    assert.equal(button.hidden,true);
+    assert.equal(button.disabled,true);
+    button.fire('click');await flush();
+    assert.deepEqual(f.calls.filter(Boolean),[]);
+  } finally {await f.close();}
 });
 
 for(const event of ['blur','hidden','pagehide']){
@@ -524,13 +555,24 @@ test('PWM automatic control adopts its sole 650 gear',()=>{
   assert.equal(c.autoSpeed,650);
 });
 
-test('manual PWM markup offers only three labeled gears with 620 selected',()=>{
+test('manual PWM markup offers only three labeled gears with 650 selected',()=>{
   const fs=require('node:fs'), path=require('node:path');
   const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
   const panel=html.match(/id="manual-pwm-gears"[^>]*>(.*?)<\/div>/s)[1];
   assert.deepEqual([...panel.matchAll(/value="(\d+)" aria-pressed="(true|false)"><span>([^<]+)/g)].map(m=>[Number(m[1]),m[2],m[3]]),
-    [[620,'true','低速'],[700,'false','中速'],[800,'false','高速']]);
-  assert.match(fs.readFileSync(path.join(__dirname,'../control.js'),'utf8'),/let manualPwmSpeed=620;/);
+    [[650,'true','低速'],[700,'false','中速'],[800,'false','高速']]);
+});
+
+test('the first manual key press on a PWM console requests 650',async()=>{
+  const backend=autoFixture({mode:'manual'});
+  backend.server.command_mode='pwm';
+  backend.handle(body=>body?.action==='arm'?reply({...backend.snapshot(),armed:true,session:'manual-owner'}):undefined);
+  const f=mountedFixture(backend);await flush();
+  try {
+    f.window.fire('keydown',{code:'KeyW'});
+    await flush();
+    assert.equal(f.calls.find(body=>body?.action==='drive')?.speed,650);
+  } finally {await f.close();}
 });
 
 test('adding a steering key immediately sends a combined command without waiting for the interval',async()=>{

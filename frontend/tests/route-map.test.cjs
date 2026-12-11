@@ -134,5 +134,5 @@ test('CSP-safe source and wrapper preserve existing camera IDs, names and contro
   for(const id of ['camera-title','camera-stage','camera-image','camera-overlay','camera-status','camera-footer','camera-interface','pause']){
     if(id!=='camera-footer')assert.equal(html.split('id="'+id+'"').length,2,id);
   }
-  assert.match(html,/>驾驶实时画面<\/h2>/);assert.match(html,/value="620"/);assert.match(html,/value="700"/);assert.match(html,/value="800"/);
+  assert.match(html,/>驾驶实时画面<\/h2>/);assert.match(html,/value="650"/);assert.match(html,/value="700"/);assert.match(html,/value="800"/);
 });

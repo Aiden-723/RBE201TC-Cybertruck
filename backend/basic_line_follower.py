@@ -429,8 +429,8 @@ class BasicLineFollower:
                 self._raw_values = raw_values
                 self._values, self._sample_mono, self._sample_count = values, mono, count
                 hold_pattern = _position_gap_pattern(values)
-                fresh_usable = fresh and hold_pattern is None
                 left, right, band, error = self._decide_locked(values, fresh, mono, now, hold_pattern)
+                fresh_usable = fresh and hold_pattern is None and band != 'imu_not_live'
                 peak = max(abs(left), abs(right))
                 if peak and peak != self._speed and getattr(self, 'scale_pair_to_speed', True):
                     left, right = round(left * self._speed / peak), round(right * self._speed / peak)

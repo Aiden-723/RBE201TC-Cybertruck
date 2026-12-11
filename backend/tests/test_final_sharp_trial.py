@@ -1,4 +1,4 @@
-"""Dedicated last-bend trial through the real local HTTP flow, fake GPIO/IMU/UART only."""
+"""Three-bend trial through the real local HTTP flow, fake GPIO/IMU/UART only."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -91,7 +91,7 @@ class FinalSharpTrialTests(unittest.TestCase):
         state = self.request(TEST)
         self.owner = state['autonomy_session']
         self.seq = 0
-        self.assertEqual(state['autonomy']['turn_index'], 14)
+        self.assertEqual(state['autonomy']['turn_index'], 12)
         self.assertTrue(state['autonomy']['final_sharp_test'])
         self.assertEqual(state['outputs'], [0]*4)
         return state
@@ -109,7 +109,7 @@ class FinalSharpTrialTests(unittest.TestCase):
     def motor_outputs(self):
         return self.motor.snapshot()['outputs']
 
-    def test_test_runs_from_before_connector_through_last_bend_and_stops_at_tape_end(self):
+    def test_trial_runs_from_turn_thirteen_and_stops_at_tape_end(self):
         self.start()
         self.assertFalse(self.follower.tick()['heartbeat_received'])
         self.assertEqual(self.motor_outputs(), [0]*4)
@@ -120,29 +120,47 @@ class FinalSharpTrialTests(unittest.TestCase):
         self.assertEqual(self.motor_outputs(), [0]*4)
         self.tick()
         self.assertEqual(self.motor_outputs(), [650]*4)
-        for _ in range(70):  # Long enough to cross the normal S27–S30 timetable.
+        for _ in range(70):  # Long enough to cross the normal S23–S26 timetable.
             self.tick(dt=.24)
         progress = self.request(path='route-progress')
         self.assertEqual((progress['state'], progress['turn_index'], progress['sampling_method']),
-                         ('following', 14, 'diagnostic_only'))
+                         ('following', 12, 'diagnostic_only'))
         self.assertIsNone(progress['run_key'])
-        self.assertFalse(self.tick((1,0,0,0))['next_turn_ready'])
-        self.assertFalse(self.tick()['next_turn_ready'])
-        self.assertTrue(self.tick()['next_turn_ready'])
-        for _ in range(2): self.assertEqual(self.tick(WHITE)['reason'], 'white_confirmation')
-        self.assertEqual(self.tick(WHITE)['reason'], 'route_turn_right')
+        angle = 0
+        for index in (12, 13):
+            for count in (1, 2):
+                state = self.tick(WHITE, angle)
+                self.assertEqual((state['turn_index'], state['white_samples']), (index, count))
+            self.assertEqual(self.tick(WHITE, angle)['reason'], 'route_turn_left')
+            self.assertEqual(self.tick((0,1,1,1), angle - 45)['phase'], 'align')
+            angle -= 86
+            self.tick(CENTER, angle)
+            state = self.tick(CENTER, angle)
+            self.assertEqual((state['phase'], state['turn_index']), ('follow', index + 1))
+            self.assertEqual(self.request(path='route-progress')['turn_index'], index + 1)
+
+        self.assertTrue(self.tick((1,0,0,0), angle)['next_turn_ready'])
+        self.tick((1,1,0,0), angle)
+        self.assertTrue(self.tick((1,1,1,0), angle)['next_turn_ready'])
+        for _ in range(2):
+            self.assertEqual(self.tick(WHITE, angle)['reason'], 'white_confirmation')
+        self.assertEqual(self.tick(WHITE, angle)['reason'], 'route_turn_right')
         self.assertEqual(self.motor_outputs(), [650,650,-650,-650])
         self.assertEqual(self.request(path='route-progress')['state'], 'turning')
-        self.assertEqual(self.tick((1,1,1,0), 119)['phase'], 'turn')
-        self.assertEqual(self.tick((1,1,1,0), 120)['phase'], 'align')
-        self.assertEqual(self.tick((1,1,1,0), 122)['reason'], 'corner_offset')
+        self.assertEqual(self.tick((1,1,1,0), angle + 119)['phase'], 'turn')
+        self.assertEqual(self.tick((1,1,1,0), angle + 120)['phase'], 'align')
+        self.assertEqual(self.tick((1,1,1,0), angle + 122)['reason'], 'corner_offset')
         self.assertEqual(self.motor_outputs(), [650]*4)
-        self.tick(CENTER, 123)
-        state = self.tick(CENTER, 124)
+        self.tick(CENTER, angle + 123)
+        state = self.tick(CENTER, angle + 124)
         self.assertEqual((state['phase'], state['turn_index']), ('follow', 15))
         self.assertEqual(self.request(path='route-progress')['turn_index'], 15)
-        for _ in range(82): self.assertTrue(self.tick(CENTER, 125, dt=.24)['running'])
-        state = self.tick(WHITE, 125)
+        for _ in range(82):
+            self.assertTrue(self.tick(CENTER, angle + 125, dt=.24)['running'])
+        for count in (1, 2):
+            state = self.tick(WHITE, angle + 125)
+            self.assertEqual((state['white_samples'], state['running']), (count, True))
+        state = self.tick(WHITE, angle + 125)
         self.assertEqual((state['reason'], state['running']), ('route_complete', False))
         self.assertEqual(self.motor_outputs(), [0]*4)
         self.assertFalse(self.motor.snapshot()['armed'])
@@ -153,10 +171,11 @@ class FinalSharpTrialTests(unittest.TestCase):
         journal = self.server.trials.export()['trials'][0]
         cfg = journal['summary']['configuration']
         self.assertEqual((cfg['test_scope'],cfg['start_station_hint'],cfg['start_turn_index']),
-                         ('final_sharp_turn','S30',14))
+                         ('final_sharp_turn','S26',12))
         self.assertEqual(journal['summary']['stop_reason'], 'route_complete')
         self.assertEqual({(e['turn_index'],e['reason']) for e in journal['events'] if e['event']=='decision' and
-                          e['reason'].startswith('route_turn_')}, {(14,'route_turn_right')})
+                          e['reason'].startswith('route_turn_')},
+                         {(12, 'route_turn_left'), (13, 'route_turn_left'), (14, 'route_turn_right')})
 
     def test_requires_mode_and_origin_and_never_allows_arbitrary_turn_or_speed(self):
         self.refused(TEST, 409, 'automatic_mode_required')

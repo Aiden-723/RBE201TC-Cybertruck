@@ -23,10 +23,11 @@ class TrackImuFollower(PositiveArcFollower):
     }
     autonomy_speeds = (20,)
     white_confirmation_samples = 3
+    imu_recovery_wait_s = 1.0
     minimum_widening_samples = 3
     reverse_seconds = 0.0
     minimum_reacquire_angle = 60.0  # Legacy speed mode and independent motion-evidence guards.
-    pwm_minimum_reacquire_angle = 40.0  # Ordinary PWM turn handoff to line alignment.
+    opposite_turn_conflict_angle = 40.0
     maximum_turn_angle = 130.0  # Legacy speed mode, contact count, and powered post-capture guard.
     pwm_maximum_turn_angle = 150.0  # Ordinary PWM turn's search ceiling.
     sharp_minimum_reacquire_angle = 120.0
@@ -83,7 +84,7 @@ class TrackImuFollower(PositiveArcFollower):
 
     def _start_turn_index(self):
         # The dedicated test is the only nonzero start; clients cannot choose a turn index.
-        return len(self.turns) - 1 if self._final_sharp_test else 0
+        return len(self.turns) - 3 if self._final_sharp_test else 0
 
     def reset_route(self):
         with self._lock:
@@ -106,10 +107,13 @@ class TrackImuFollower(PositiveArcFollower):
         self._widening_samples = 0
         self._final_connector_seen = False
         self._final_connector_cleared = False
+        self._final_right_connector_seen = False
+        self._imu_wait_started = None
         self._sharp_exit_right_seen = False
         self._contact_turn = None
         self._center_observation = None
         self._opposite_wide_samples = 0
+        self._opposite_wide_entry = None
         self._opposite_then_full_width = False
         self._align_edge_samples = 0
         self._align_edge_mono = None
@@ -121,10 +125,12 @@ class TrackImuFollower(PositiveArcFollower):
     def _observe_line(self, values):
         middle_on_line = values[1] == values[2] == 0
         self._departure_kind = 'centered' if middle_on_line else 'side_exit'
-        if self.phase == 'follow' and self._is_final_sharp_turn() and not self._final_connector_cleared:
-            # The right branch widens the line while both middle probes stay on it.
+        if self.phase == 'follow' and self._is_final_sharp_turn():
+            # A right-only widening confirms the fork even if the car leaves
+            # the tape directly. Keep the centered exit check for wider masks.
+            self._final_right_connector_seen |= values == (1, 0, 0, 0)
             self._final_connector_seen |= middle_on_line and values[3] == 0
-            if self._final_connector_seen:
+            if self._final_connector_seen and not self._final_connector_cleared:
                 self._final_connector_cleared = self._confirm_center_locked(values, fresh=True)
         waiting_for_turn = self.phase == 'follow' and self.turn_index < len(self.turns)
         sustained_widening = self._widening_samples >= self.minimum_widening_samples
@@ -148,6 +154,18 @@ class TrackImuFollower(PositiveArcFollower):
         crosses_line = self.seen_line and values == (0, 0, 0, 0)
         still_wide = values[outer] == values[far_inner] == 0
         planned_edge = values[outer] == 0 and values[opposite_outer] == 1
+        # Keep strong bend evidence across one narrowing sample immediately
+        # before white. A second inconsistent visible sample clears it as usual.
+        inner_only = values in ((1, 0, 1, 1), (1, 1, 0, 1))
+        opposite_wide = (1, 0, 0, 0) if direction < 0 else (0, 0, 0, 1)
+        planned_wide = opposite_wide[::-1]
+        outer_only = (0, 1, 1, 1) if direction < 0 else (1, 1, 1, 0)
+        hold_narrowing = (self._pwm_mode and not self._is_final_sharp_turn()
+                          and not self._opposite_then_full_width
+                          and ((sustained_widening and inner_only)
+                               or (self._corner_hint and previous == planned_wide and values == outer_only)
+                               or (self._crossed_full_width and previous == (0, 0, 0, 0)
+                                   and values == opposite_wide)))
         self._crossed_full_width = crosses_line or (
             self._crossed_full_width and (still_wide or planned_edge)
         )
@@ -157,14 +175,23 @@ class TrackImuFollower(PositiveArcFollower):
         elif not (sustained_widening and (planned_edge or crosses_line)):
             self._widening_samples = 0
         self._corner_hint = (self._crossed_full_width or widening_hint
-                             or self._widening_samples >= self.minimum_widening_samples)
+                             or self._widening_samples >= self.minimum_widening_samples
+                             or (self._is_final_sharp_turn() and self._final_right_connector_seen and planned_edge))
+        if hold_narrowing:
+            self._crossed_full_width = False
+            self._widening_samples = 0
+            self._corner_hint = True
         if self._corner_hint:
             self._departure_kind = 'corner_edge'
 
     def _corner_eligible(self):
         if self._is_final_sharp_turn():
-            return self._final_connector_cleared and super()._corner_eligible()
-        return self._corner_hint and super()._corner_eligible()
+            return (self._final_right_connector_seen or self._final_connector_cleared) and super()._corner_eligible()
+        # In an established ordinary PWM approach, a centered line followed
+        # by the usual fresh WHITE streak need not also show a widened branch.
+        ordinary_center = (self._pwm_mode and self.turn_index < len(self.turns)
+                           and self._departure_kind == 'centered')
+        return (self._corner_hint or ordinary_center) and super()._corner_eligible()
 
     def _follow_pair(self, values, heading):
         if self.phase == 'follow' and self._is_final_sharp_turn() and values[1] == values[2] == 0:
@@ -203,14 +230,15 @@ class TrackImuFollower(PositiveArcFollower):
         )
 
     def _turn_pair_locked(self, values, fresh, heading):
-        minimum = self.pwm_minimum_reacquire_angle if self._pwm_mode else self.minimum_reacquire_angle
+        minimum = None if self._pwm_mode else self.minimum_reacquire_angle
         maximum = self.pwm_maximum_turn_angle if self._pwm_mode else self.maximum_turn_angle
         sharp = self._is_final_sharp_turn()
         if sharp:
             minimum, maximum = self.sharp_minimum_reacquire_angle, self.sharp_maximum_turn_angle
             self.target_heading = self.turn_entry_heading + self.turn_sign * maximum
         angle = self.turn_sign * (heading - self.turn_entry_heading)
-        if minimum <= angle <= maximum and fresh and values != WHITE:
+        if (fresh and values != WHITE and -maximum < angle <= maximum
+                and (minimum is None or angle >= minimum)):
             self.phase, self.angle_stage = 'align', 'done'
             self._sharp_exit_right_seen = self._pwm_mode and sharp and values[3] == 0
             self._center_samples = 0
@@ -229,8 +257,7 @@ class TrackImuFollower(PositiveArcFollower):
     def _turn_side_edge(self):
         return (0, 1, 1, 1) if self.turn_sign > 0 else (1, 1, 1, 0)
 
-    def _align_white_pair_locked(self, fresh, mono, now):
-        heading = self._imu_locked(now)['heading_deg']
+    def _align_white_pair_locked(self, fresh, mono, now, heading):
         sharp = self._is_final_sharp_turn()
         maximum = self.sharp_maximum_turn_angle if sharp else self.pwm_maximum_turn_angle
         angle = self.turn_sign * (heading - self.turn_entry_heading)
@@ -267,14 +294,28 @@ class TrackImuFollower(PositiveArcFollower):
         sign = 1 if self.turns[self.turn_index] == 'left' else -1
         wide = (0, 0, 0, 1) if sign > 0 else (1, 0, 0, 0)
         proposed = self._pivot_sign(*pair[:2])
-        if values == wide[::-1] and proposed == -sign:
-            self._opposite_wide_samples = min(self.minimum_widening_samples, self._opposite_wide_samples + 1)
-            self._opposite_then_full_width = False
+        if values == wide[::-1]:
+            if proposed == -sign:
+                if self._opposite_wide_entry is None:
+                    self._opposite_wide_entry = heading
+                self._opposite_wide_samples = min(self.minimum_widening_samples, self._opposite_wide_samples + 1)
+            else:
+                # A neutral interlock tick must not discard a contradiction
+                # already confirmed at the preceding full-width crossing.
+                self._opposite_wide_samples = 0
+                self._opposite_wide_entry = None
         elif values == (0, 0, 0, 0):
-            self._opposite_then_full_width |= self._opposite_wide_samples >= self.minimum_widening_samples
+            # A contradictory rotation must exceed ordinary steering corrections.
+            self._opposite_then_full_width |= (
+                self._opposite_wide_samples >= self.minimum_widening_samples
+                and self._opposite_wide_entry is not None
+                and -sign * (heading - self._opposite_wide_entry) >= self.opposite_turn_conflict_angle
+            )
             self._opposite_wide_samples = 0
+            self._opposite_wide_entry = None
         elif values != WHITE:
             self._opposite_wide_samples = 0
+            self._opposite_wide_entry = None
             self._opposite_then_full_width = False
 
         pending = self._contact_turn
@@ -316,17 +357,27 @@ class TrackImuFollower(PositiveArcFollower):
         return False
 
     def _decide_locked(self, values, fresh, mono, now, hold_pattern):
-        if self._final_sharp_test and self.phase == 'follow' and not self.seen_line and self._is_final_sharp_turn():
+        if self._imu_wait_started is not None and now - self._imu_wait_started >= self.imu_recovery_wait_s:
+            raise ValueError('imu_not_live')
+        try:
+            heading = self._imu_locked(now)['heading_deg']
+        except ValueError as exc:
+            if str(exc) != 'imu_not_live':
+                raise
+            if self._imu_wait_started is None:
+                self._imu_wait_started = now
+            return 0, 0, 'imu_not_live', 0.0
+        self._imu_wait_started = None
+        if self._final_sharp_test and self.phase == 'follow' and not self.seen_line:
             # At the locally placed test start, never search or pivot from rest.
             if values != CENTER:
                 raise ValueError('final_sharp_test_start_not_centered')
             if not self._confirm_center_locked(values, fresh):
-                self._imu_locked(now)
                 return 0, 0, 'final_sharp_test_confirming_start', 0.0
             self.seen_line = True
         if self._pwm_mode and self.phase == 'align':
             if values == WHITE:
-                return self._align_white_pair_locked(fresh, mono, now)
+                return self._align_white_pair_locked(fresh, mono, now, heading)
             # A late reappearance must not bypass an expired motion budget.
             self._gap_deadline_locked(now)
             if fresh:
@@ -345,18 +396,29 @@ class TrackImuFollower(PositiveArcFollower):
         if (observing and fresh and values == WHITE and self._opposite_then_full_width
                 and self._corner_eligible() and self._white_samples + 1 >= self.white_confirmation_samples):
             raise ValueError('turn_direction_conflict')
-        if (self.phase == 'follow' and values == WHITE and not self._corner_eligible()
-                and (self.turn_index < len(self.turns) or self._departure_kind == 'side_exit')):
-            last = self._last_visible_values
-            left_edge = last == (0, 1, 1, 1) and self._left < 0 < self._right
-            right_edge = last == (1, 1, 1, 0) and self._right < 0 < self._left
-            if not (self.seen_line and self._departure_kind == 'side_exit' and (left_edge or right_edge)):
-                raise ValueError('line_lost')
-            # Continue the last active correction using the inherited gap timer.
-            if self._line_gap_started is None:
-                self._line_gap_started = mono
-                self._line_gap_limit_s = self.white_pivot_hold_limit_s
-        pair = super()._decide_locked(values, fresh, mono, now, hold_pattern)
+        if (self.phase == 'follow' and values == WHITE
+                and (self.turn_index >= len(self.turns) or not self._corner_eligible())):
+            # The inherited corner path already counts fresh samples. Apply the
+            # same confirmation threshold before declaring a loss or route end.
+            if fresh and self._white_samples < self.white_confirmation_samples:
+                self._white_samples += 1
+            if self._white_samples < self.white_confirmation_samples:
+                return self._left, self._right, 'white_confirmation', self._error or 0.0
+            if self.turn_index < len(self.turns) or self._departure_kind == 'side_exit':
+                last = self._last_visible_values
+                left_edge = last == (0, 1, 1, 1) and self._left < 0 < self._right
+                right_edge = last == (1, 1, 1, 0) and self._right < 0 < self._left
+                if not (self.seen_line and self._departure_kind == 'side_exit' and (left_edge or right_edge)):
+                    raise ValueError('line_lost')
+                # Continue the last active correction using the inherited gap timer.
+                if self._line_gap_started is None:
+                    self._line_gap_started = mono
+                    self._line_gap_limit_s = self.white_pivot_hold_limit_s
+        pair = self._decide_from_heading_locked(values, fresh, mono, now, heading)
+        if pair[2] == 'white_confirmation':
+            # Use the inherited three-frame counter for a corner, without
+            # commanding a stop while the first two frames are provisional.
+            return self._left, self._right, 'white_confirmation', self._error or 0.0
         if observing and fresh and self.phase == 'follow':
             if self._observe_contact_turn(values, mono, self.last_heading, pair):
                 return pair[0], pair[1], 'contact_turn_completed', pair[3]

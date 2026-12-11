@@ -117,6 +117,9 @@ class PositiveArcFollower(ImuLineFollower):
 
     def _decide_locked(self, values, fresh, mono, now, hold_pattern):
         heading = self._imu_locked(now)['heading_deg']
+        return self._decide_from_heading_locked(values, fresh, mono, now, heading)
+
+    def _decide_from_heading_locked(self, values, fresh, mono, now, heading):
         if self.phase == 'align':
             if not fresh:
                 return self._left, self._right, self._band or 'turn_settling', self._error or 0.0

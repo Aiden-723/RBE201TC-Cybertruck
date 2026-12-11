@@ -61,15 +61,15 @@ class FinalSharpTurnTests(unittest.TestCase):
     def begin_final_turn(self, *, expected_turns=15):
         self.assertEqual(len(self.follower.turns), expected_turns)
         self.assertEqual(self.follower.turns[-1], 'right')
-        for pattern in ((0, 0, 0, 0), RIGHT_BRANCH):
-            self.assertFalse(self.tick(pattern)['next_turn_ready'])
-            self.assertEqual(self.motor.snapshot()['outputs'], [650] * 4)
-        self.assertFalse(self.tick(CENTER)['next_turn_ready'])
+        self.assertFalse(self.tick((0, 0, 0, 0))['next_turn_ready'])
+        self.assertTrue(self.tick(RIGHT_BRANCH)['next_turn_ready'])
+        self.assertEqual(self.motor.snapshot()['outputs'], [650] * 4)
+        self.assertTrue(self.tick(CENTER)['next_turn_ready'])
         self.assertTrue(self.tick(CENTER)['next_turn_ready'])
         for count in (1, 2):
             state = self.tick(WHITE)
             self.assertEqual(state['white_samples'], count)
-            self.assertEqual(self.motor.snapshot()['outputs'], [0] * 4)
+            self.assertEqual(self.motor.snapshot()['outputs'], [650] * 4)
         state = self.tick(WHITE)
         self.assertEqual(state['reason'], 'route_turn_right')
         self.assertEqual(state['turn_entry_heading_deg'], 0)
@@ -146,11 +146,12 @@ class FinalSharpTurnTests(unittest.TestCase):
         self.assertEqual(state['reason'], 'line_gap_timeout')
         self.assertEqual(state['turn_index'], 14)
 
-    def test_line_loss_at_connector_does_not_trigger_sharp_turn(self):
+    def test_line_loss_before_confirming_connector_does_not_trigger_sharp_turn(self):
         self.start_trial()
-        self.tick(RIGHT_BRANCH)
+        self.tick((0, 0, 0, 0))
         self.tick(CENTER)
-        state = self.tick(WHITE)
+        for _ in range(3):
+            state = self.tick(WHITE)
         self.assertEqual(state['reason'], 'line_lost')
         self.assertEqual(self.motor.snapshot()['outputs'], [0] * 4)
 

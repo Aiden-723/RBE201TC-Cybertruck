@@ -69,7 +69,8 @@ class DriveRecoveryTests(unittest.TestCase):
         self.assertTrue(self.tick((0, 0, 0, 1))['next_turn_ready'])
         self.assertTrue(self.tick((0, 0, 0, 0))['next_turn_ready'])
         self.assertFalse(self.tick()['next_turn_ready'])
-        state = self.tick(WHITE)
+        for _ in range(3):
+            state = self.tick(WHITE)
         self.assertEqual(state['reason'], 'line_lost')
         self.assertEqual(state['turn_index'], 0)
         self.assertEqual(self.motion.snapshot()['outputs'], [0] * 4)
@@ -83,7 +84,8 @@ class DriveRecoveryTests(unittest.TestCase):
         self.assertTrue(self.tick((0, 0, 0, 0))['next_turn_ready'])
         for pattern in ((1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0)):
             self.assertFalse(self.tick(pattern)['next_turn_ready'])
-        state = self.tick(WHITE)
+        for _ in range(3):
+            state = self.tick(WHITE)
         self.assertEqual(state['reason'], 'recover_right')
         self.assertEqual(state['turn_index'], 0)
         self.assertEqual(self.motion.snapshot()['outputs'], [20, 20, -20, -20])
@@ -105,7 +107,7 @@ class DriveRecoveryTests(unittest.TestCase):
             state = self.tick(WHITE)
             self.assertEqual(state['phase'], 'follow')
             self.assertEqual(state['white_samples'], count)
-            self.assertEqual(self.motion.snapshot()['outputs'], [0] * 4)
+            self.assertEqual(self.motion.snapshot()['outputs'], [20] * 4)
         state = self.tick(WHITE, yaw=15)
         self.assertEqual(state['phase'], 'turn')
         self.assertEqual(state['target_heading_deg'], 105)
@@ -118,7 +120,8 @@ class DriveRecoveryTests(unittest.TestCase):
         self.tick((0, 0, 0, 1))
         self.assertFalse(self.tick((0, 0, 1, 1))['next_turn_ready'])
         self.assertFalse(self.tick((0, 1, 1, 1))['next_turn_ready'])
-        state = self.tick(WHITE)
+        for _ in range(3):
+            state = self.tick(WHITE)
         self.assertEqual(state['reason'], 'recover_left')
         self.assertEqual(state['turn_index'], 0)
         self.assertEqual(self.motion.snapshot()['outputs'], [-20, -20, 20, 20])
@@ -151,9 +154,12 @@ class DriveRecoveryTests(unittest.TestCase):
                     self.assertEqual(self.tick(WHITE)['white_samples'], 2)
                     self.assertEqual(self.tick(WHITE)['reason'], 'route_turn_left')
                 else:
+                    self.assertEqual(crossing['reason'], 'white_confirmation')
+                    self.tick(WHITE)
+                    crossing = self.tick(WHITE)
                     self.assertEqual(crossing['reason'], expected)
                     self.assertEqual(crossing['turn_index'], 0)
-                    self.assertEqual(crossing['white_samples'], 0)
+                    self.assertEqual(crossing['white_samples'], 3)
 
     def test_full_width_corner_survives_until_three_consecutive_white_samples(self):
         self.tick()
@@ -211,7 +217,8 @@ class DriveRecoveryTests(unittest.TestCase):
         self.assertEqual((state['phase'], state['turn_index']), ('follow', 1))
         for pattern in ((1, 0, 0, 0), (1, 1, 0, 0), (1, 1, 1, 0)):
             self.tick(pattern, yaw=91.06)
-        state = self.tick(WHITE, yaw=82.2)
+        for _ in range(3):
+            state = self.tick(WHITE, yaw=82.2)
         self.assertEqual((state['phase'], state['turn_index']), ('follow', 1))
         self.assertEqual(state['reason'], 'recover_right')
         self.assertEqual(self.motion.snapshot()['outputs'], [20, 20, -20, -20])
@@ -241,7 +248,8 @@ class DriveRecoveryTests(unittest.TestCase):
         self.assertEqual(self.wire.packets[-1], b'$spd:0,0,0,0#')
         self.tick((1, 0, 1, 1), dt=.02)
         self.assertEqual(self.wire.packets[-1], b'$spd:-20,-20,20,20#')
-        self.tick(WHITE, dt=.02)
+        for _ in range(3):
+            self.tick(WHITE, dt=.02)
         self.assertFalse(self.motion.snapshot()['armed'])
         self.assertEqual(self.motion.snapshot()['outputs'], [0] * 4)
 

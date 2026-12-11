@@ -144,19 +144,21 @@ class WheelControl {
       }
     }
   }
-  canStartAutonomy() {
+  canStartAutonomy(finalSharpTest=false) {
     return this.state.driving_mode==='automatic'&&this.state.enabled&&!!this.state.autonomy?.ready&&!this.state.autonomy?.running&&
+      (!finalSharpTest||(this.state.autonomy.final_sharp_test_available===true&&!this.state.armed&&!this.state.outputs?.some(Boolean)))&&
       !this.switching&&!this.autoSession&&!this.autoStarting&&!['loading','offline','fault','switching','stopping','autonomy_starting'].includes(this.state.state);
   }
-  async startAutonomy() {
-    if(!this.canStartAutonomy())return;
+  async startAutonomy(finalSharpTest=false) {
+    if(!this.canStartAutonomy(finalSharpTest))return;
     this.cancelTimers();this.sessionEpoch++;this.session=null;
     const generation=++this.generation;
     this.emit({state:'autonomy_starting',error:null});
     const starting=(async()=>{
       try {
         // Starting only arms the controller. Only this response's opaque token may authorize heartbeat #1.
-        const state=await this.request({action:'autonomy_start',speed:this.autoSpeed});
+        const request=finalSharpTest?{action:'autonomy_final_sharp_test'}:{action:'autonomy_start',speed:this.autoSpeed};
+        const state=await this.request(request);
         if(generation!==this.generation){await this.request({action:'stop'});return;}
         if(typeof state.autonomy_session!=='string'||!state.autonomy_session)throw Error('missing_autonomy_session');
         this.autoSession=state.autonomy_session;this.autoSeq=0;
@@ -218,7 +220,8 @@ function mountWheelControl() {
   const speedSlider=$('drive-speed');
   const pwmGearPanel=$('manual-pwm-gears'), pwmButtons=[...(pwmGearPanel?.querySelectorAll?.('button')??[])];
   const autoLow=$('auto-speed-20');
-  let manualPwmSpeed=620;
+  const finalSharpTest=$('auto-final-sharp-test');
+  let manualPwmSpeed=650;
   const heldKeys=new Set();let heldPointer=null;
   const clearHeld=()=>{heldKeys.clear();heldPointer=null;};
   const labels={loading:'正在连接',arming:'正在连接电机',disabled:'电机接口未开启',switching:'切换中',stopped:'就绪',armed:'就绪',
@@ -242,6 +245,10 @@ function mountWheelControl() {
     const autoStatus=autonomyLabel(state,!!control.autoSession);
     $('autonomy-status').textContent=autoStatus;
     $('auto-start').disabled=!control.canStartAutonomy();
+    if(finalSharpTest){
+      finalSharpTest.hidden=state.autonomy?.final_sharp_test_available!==true;
+      finalSharpTest.disabled=!control.canStartAutonomy(true);
+    }
     const selectedSpeed=state.autonomy?.running&&!control.autoSession?state.autonomy.speed:control.autoSpeed;
     if(autoLow){
       const number=autoLow.querySelector?.('strong');
@@ -276,6 +283,7 @@ function mountWheelControl() {
   $('mode-manual').addEventListener('click',()=>{clearHeld();control.setMode('manual');});
   $('mode-auto').addEventListener('click',()=>{clearHeld();control.setMode('automatic');});
   $('auto-start').addEventListener('click',()=>{if(!document.hidden){clearHeld();control.startAutonomy();}});
+  finalSharpTest?.addEventListener('click',()=>{if(!document.hidden){clearHeld();control.startAutonomy(true);}});
   autoLow?.addEventListener('click',()=>{if(!document.hidden&&!autoLow.disabled)control.setAutonomySpeed(control.autoSpeed);});
   $('auto-stop').addEventListener('click',()=>{clearHeld();control.stop();});
   $('drive-stop').addEventListener('click',()=>{clearHeld();control.stop();});

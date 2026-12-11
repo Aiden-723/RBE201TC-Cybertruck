@@ -39,8 +39,9 @@ class Hard20Tests(unittest.TestCase):
   self.assertEqual(self.f.phase,'turn')
   self.assertEqual(self.motor.snapshot()['outputs'],[-self.cruise]*2+[self.cruise]*2)
   self.assertFalse(self.motor.snapshot()['startup_boost_active'])
- def test_side_departure_stops_on_first_white_without_resuming(self):
-  self.tick((1,1,1,0));s=self.tick(WHITE)
+ def test_side_departure_stops_on_third_white_without_resuming(self):
+  self.tick((1,1,1,0))
+  for _ in range(3):s=self.tick(WHITE)
   self.assertFalse(s['running']);self.assertEqual(s['reason'],'line_lost');self.assertEqual(self.motor.snapshot()['outputs'],[0]*4)
   for _ in range(60):self.f.tick()
   self.assertEqual(self.motor.snapshot()['outputs'],[0]*4)
@@ -60,7 +61,7 @@ class PWMHard20Tests(Hard20Tests):
  def test_pwm_is_used_for_manual_adjustment_and_stop(self):
   self.f.stop()
   owner=self.motor.command({'action':'arm'})['session']
-  for seq,speed in enumerate((620,700,800)):
+  for seq,speed in enumerate((650,700,800)):
    self.motor.command(dict(action='drive',session=owner,seq=seq,direction='forward',speed=speed))
    self.assertEqual(self.wire.packets[-1],('$pwm:'+','.join([str(speed)]*4)+'#').encode())
   self.motor.command(dict(action='release',session=owner,seq=3))
