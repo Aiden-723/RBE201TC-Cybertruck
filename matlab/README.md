@@ -1,5 +1,24 @@
 # MATLAB 房间温湿度地图
 
+## 实测记录表一键分析与双图导出（课程手册推荐列名）
+
+针对课程手册推荐的分析表格式（`StationID, Temperature_C, RH_pct, Timestamp, RunID, DetectionPoint, Trigger_at, Result_at, Status` 及可选 `RunPurpose, GroupID, RoomID, X_m, Y_m, SensorHeight_m`），可直接运行独立入口 `analyze_recorded_run.m`（无额外工具箱依赖，兼容 MATLAB R2021b+）：
+
+```matlab
+addpath('matlab');
+result = analyze_recorded_run("实测数据/RBE201TC_Group27_34_Station_Recorded_Data.csv", "新的输出目录");
+```
+
+- **坐标自动适配**：CSV 内全部有效行提供有限 `X_m, Y_m` 时自动使用实测米制坐标（`metric_csv_coordinates`）；若坐标列为空，则按 `frontend/route-layout.json` 的 34 站路线布局绘制，并在图题、坐标轴和 `run_summary.json` 中明确标为非米制示意坐标（`schematic_route_layout`）。
+- **基础与扩展产出**：在新建输出目录生成 `temperature_map.png/.fig`、`humidity_map.png/.fig`、热环境扩展双图 `thermal_indices_map.png/.fig`（Magnus-Tetens 露点与 Thom 热不适指数）、`sampling_qc_latency.png/.fig`（触发到发布延迟、记录完成延迟与全行程时间线）、`station_analysis.csv`、`segment_summary.csv`、`excluded_rows.csv`、`run_summary.json` 及 `analysis.mat`。当实测值无波动时自动扩展色标并在凸包内均匀渲染，不向外部外推。
+- **无 MATLAB 环境的同口径工具**：仓库同时提供纯 Python 标准库实现 `tools/analyze_recorded_run.py`，使用相同的 QC、露点、热不适指数、延迟与凸包几何公式，并输出 SVG/PNG 及 `SUMMARY.md`：
+
+```bash
+python3 tools/analyze_recorded_run.py "实测数据/RBE201TC_Group27_34_Station_Recorded_Data.csv" --output "新的输出目录"
+```
+
+- 离线测试由 `matlab/tests/TestRecordedRun.m`（随 `run_offline_tests()` 执行）与 `tools/tests/test_analyze_recorded_run.py` 覆盖。
+
 ## 正式定时采集：使用位置核验报告出图
 
 每趟从同一份封存记录出发，组内保留三个相邻文件：原始 `temperature_points_<RunID>.csv`、原始 `run_manifest.json`、按[发布时间位置核验说明](../docs/TIMED_POSITION_REVIEW.md)生成的 `position-review.json`。不要修改 CSV 坐标，也不要把模拟预览当作测量。正式定时模式需要 MATLAB 能从 PATH 启动 Python 3.10+（Windows 为 `python`，其他平台为 `python3`；仅用标准库）。
